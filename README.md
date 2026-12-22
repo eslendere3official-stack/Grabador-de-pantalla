@@ -61,6 +61,18 @@
    ```
    > Los archivos generados estarán en la carpeta `dist/`.
 
+### Activar los pagos
+
+El plan Pro se cobra con [Polar](https://polar.sh), que entrega a cada cliente una clave de licencia. Mientras no esté configurado, la app muestra Pro como «Muy pronto» y nadie puede activarlo.
+
+1. Crea una organización en Polar y completa la verificación para recibir pagos.
+2. En **Benefits**, crea un beneficio de tipo **License Keys** con un límite de activaciones (por ejemplo, 3 dispositivos).
+3. Crea el producto de suscripción mensual con ese beneficio y el mismo precio que `PRO.priceLabel`.
+4. Crea un **Checkout Link** para el producto.
+5. Copia el enlace y el identificador de la organización en `POLAR`, dentro de `src/config/constants.ts`. Los dos son públicos; no pongas nunca un token de acceso en este código.
+
+La licencia se comprueba desde el navegador, sin servidor propio. Es suficiente para la mayoría de usuarios, pero alguien con conocimientos técnicos puede saltársela.
+
 ### Despliegue
 
 Cada push a `develop` o `main` pasa las comprobaciones de `.github/workflows/ci.yml` y, si todo está bien, **publica la web en GitHub Pages**. Fusionar un pull request en `develop` equivale a publicarlo.
@@ -76,9 +88,9 @@ Cada push a `develop` o `main` pasa las comprobaciones de `.github/workflows/ci.
 └── src/
     ├── index.ts          # Punto de entrada
     ├── config/           # Constantes, plan, textos e iconos
-    ├── core/             # Grabador, streams, reloj de dibujo, biblioteca, uso y OTP
+    ├── core/             # Grabador, streams, reloj de dibujo, biblioteca, uso y licencia
     ├── ui/               # Dashboard y componentes
-    ├── utils/            # Formato, detección, correo y limpieza
+    ├── utils/            # Formato, detección y limpieza
     ├── types/            # Tipos TypeScript
     └── styles/           # Estilos
 ```

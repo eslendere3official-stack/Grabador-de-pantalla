@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Dashboard } from "./dashboard";
 import { ScreenRecorder } from "@/core/recorder";
-import { getUsedSeconds, setPro } from "@/core/usage";
+import { getUsedSeconds, saveLicense } from "@/core/usage";
 
 const html = readFileSync(resolve(__dirname, "../../index.html"), "utf-8");
 const body = html
@@ -120,7 +120,7 @@ describe("Flujo de grabación", () => {
   });
 
   it("avisa y apaga el micrófono si se deniega el permiso al activarlo", async () => {
-    setPro(true);
+    saveLicense({ key: "K", activationId: null, checkedAt: Date.now() });
     getUserMedia.mockRejectedValue(Object.assign(new Error("no"), { name: "NotAllowedError" }));
     new Dashboard();
     el("creatorMode").click();
@@ -133,7 +133,7 @@ describe("Flujo de grabación", () => {
 
   it("graba sin micrófono y lo avisa si falla al empezar", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    setPro(true);
+    saveLicense({ key: "K", activationId: null, checkedAt: Date.now() });
     new Dashboard();
     el("creatorMode").click();
     el("includeMic").click();

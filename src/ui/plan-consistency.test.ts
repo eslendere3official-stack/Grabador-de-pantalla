@@ -63,7 +63,10 @@ describe("Usuario del plan gratuito", () => {
 
 describe("Usuario Pro", () => {
   beforeEach(() => {
-    localStorage.setItem(STORAGE_KEYS.PRO, "true");
+    localStorage.setItem(
+      STORAGE_KEYS.LICENSE,
+      JSON.stringify({ key: "K", activationId: null, checkedAt: Date.now() })
+    );
   });
 
   it("no ve el banner de 'Hazte Pro' (era contradictorio)", async () => {
@@ -81,14 +84,6 @@ describe("Usuario Pro", () => {
 
     expect(document.getElementById("userPlan")!.textContent).toMatch(/pro/i);
     expect(document.getElementById("userName")!.textContent).not.toBe("Invitado");
-  });
-
-  it("muestra su correo verificado cuando existe", async () => {
-    localStorage.setItem(STORAGE_KEYS.USER_EMAIL, "persona@gmail.com");
-    const { Dashboard } = await import("./dashboard");
-    new Dashboard();
-
-    expect(document.getElementById("userName")!.textContent).toBe("persona");
   });
 
   it("oculta el botón de desbloquear Pro", async () => {

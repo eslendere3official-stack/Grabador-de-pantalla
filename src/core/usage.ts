@@ -9,7 +9,13 @@
  * para un control estricto se necesitaría un backend.
  */
 
-import { FREE_DAILY_SECONDS, FREE_MAX_RECORDING_SECONDS, STORAGE_KEYS } from "@/config/constants";
+import {
+  FREE_DAILY_SECONDS,
+  FREE_MAX_RECORDING_SECONDS,
+  LEGACY_STORAGE_KEYS,
+  LICENSE_GRACE_DAYS,
+  STORAGE_KEYS,
+} from "@/config/constants";
 
 interface UsageRecord {
   date: string;
@@ -78,27 +84,79 @@ function saveUsage(record: UsageRecord): void {
   }
 }
 
+/** Licencia Pro activada en este navegador. */
+export interface License {
+  key: string;
+  /** Plaza que ocupa este navegador, o null si la clave no limita dispositivos. */
+  activationId: string | null;
+  /** Última vez que Polar confirmó que está vigente. */
+  checkedAt: number;
+}
+
 /**
- * Indica si el usuario tiene el plan Pro activo (desbloqueo local).
- * @returns {boolean} true si es Pro.
+ * Lee la licencia guardada.
+ * @returns {License | null} Licencia o null si no hay ninguna.
  */
-export function isPro(): boolean {
-  if (!hasStorage()) return false;
+export function getLicense(): License | null {
+  if (!hasStorage()) return null;
   try {
-    return localStorage.getItem(STORAGE_KEYS.PRO) === "true";
+    const raw = localStorage.getItem(STORAGE_KEYS.LICENSE);
+    const parsed = raw ? (JSON.parse(raw) as Partial<License> | null) : null;
+    if (!parsed || typeof parsed.key !== "string" || typeof parsed.checkedAt !== "number") {
+      return null;
+    }
+    return {
+      key: parsed.key,
+      activationId: parsed.activationId ?? null,
+      checkedAt: parsed.checkedAt,
+    };
   } catch {
-    return false;
+    return null;
   }
 }
 
 /**
- * Activa o desactiva el plan Pro (desbloqueo local).
- * @param {boolean} value - true para activar Pro.
+ * Guarda la licencia confirmada por Polar.
+ * @param {License} license - Licencia a guardar.
  */
-export function setPro(value: boolean): void {
+export function saveLicense(license: License): void {
   if (!hasStorage()) return;
   try {
-    localStorage.setItem(STORAGE_KEYS.PRO, value ? "true" : "false");
+    localStorage.setItem(STORAGE_KEYS.LICENSE, JSON.stringify(license));
+  } catch {
+    // Silencioso.
+  }
+}
+
+/**
+ * Borra la licencia de este navegador.
+ */
+export function clearLicense(): void {
+  if (!hasStorage()) return;
+  try {
+    localStorage.removeItem(STORAGE_KEYS.LICENSE);
+  } catch {
+    // Silencioso.
+  }
+}
+
+/**
+ * Indica si el plan Pro está activo en este navegador.
+ * @returns {boolean} true si hay una licencia comprobada hace pocos días.
+ */
+export function isPro(): boolean {
+  const license = getLicense();
+  if (!license) return false;
+  return Date.now() - license.checkedAt < LICENSE_GRACE_DAYS * 24 * 60 * 60 * 1000;
+}
+
+/**
+ * Borra los datos de la antigua activación por correo.
+ */
+export function clearLegacyData(): void {
+  if (!hasStorage()) return;
+  try {
+    LEGACY_STORAGE_KEYS.forEach((key) => localStorage.removeItem(key));
   } catch {
     // Silencioso.
   }
