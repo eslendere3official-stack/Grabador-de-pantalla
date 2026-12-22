@@ -53,6 +53,7 @@ import {
 import { formatTime, formatFileSize } from "@/utils/format";
 import { Select, type SelectOption } from "./components/Select";
 import { Toggle } from "./components/Toggle";
+import { showDeviceScreen } from "./device-screen";
 import type {
   RecordingConfig,
   RecordingResult,
@@ -200,63 +201,15 @@ export class Dashboard {
   }
 
   /**
-   * Comprueba si el dispositivo puede grabar la pantalla y adapta la interfaz.
+   * Si el dispositivo no puede grabar, sustituye la app por una sola pantalla.
    *
-   * En móviles y tablets **ningún navegador** permite capturar la pantalla desde
-   * una web. En lugar de bloquear la aplicación entera, se explica el motivo,
-   * se desactiva el botón de grabar y el resto (biblioteca, ayuda, perfil)
-   * sigue siendo utilizable.
+   * Sin grabar, el resto tampoco sirve: la biblioteca solo contiene lo grabado
+   * en ese mismo navegador.
    */
   private applyCaptureAvailability(): void {
-    const notice = document.getElementById("captureNotice");
-    const stageCard = document.querySelector<HTMLElement>(".stage-card");
-    const configPanel = document.getElementById("configPanel");
-
-    if (canCaptureScreen()) {
-      if (notice) notice.style.display = "none";
-      return;
-    }
-
-    const mobile = isMobileDevice();
-    this.startBtn.disabled = true;
-    this.startBtn.title = mobile
-      ? "La grabación de pantalla no está disponible en móviles"
-      : "Tu navegador no permite grabar la pantalla";
-
-    // La vista previa deja de ser pulsable si no se puede grabar.
-    (this.placeholderText as HTMLButtonElement).disabled = true;
-
-    // Si no se puede grabar, se retira toda la interfaz de captura: no tiene
-    // sentido mostrar vista previa ni ajustes que no se pueden usar.
-    this.appEl.classList.add("no-capture");
-    if (stageCard) stageCard.style.display = "none";
-    if (configPanel) configPanel.style.display = "none";
-    this.appEl.classList.add("no-config");
-
-    if (notice) {
-      notice.innerHTML = mobile
-        ? `
-          <span class="notice-icon">${ICONS.smartphone}</span>
-          <div class="notice-body">
-            <div class="notice-title">La grabación no está disponible en el móvil</div>
-            No es un fallo de tu teléfono: <strong>ningún navegador móvil permite grabar la
-            pantalla desde una página web</strong>, es una limitación de Android y iOS.
-            <ol>
-              <li>Para grabar, abre SCREENREC en un <strong>ordenador</strong> con Chrome, Edge o Firefox.</li>
-              <li>Si necesitas grabar el móvil, usa su <strong>grabador de pantalla integrado</strong>
-              (desliza desde arriba y busca "Grabar pantalla").</li>
-            </ol>
-            Mientras tanto, aquí puedes consultar tu <strong>biblioteca</strong>, tu <strong>perfil</strong> y la <strong>ayuda</strong>.
-          </div>`
-        : `
-          <span class="notice-icon">${ICONS.info}</span>
-          <div class="notice-body">
-            <div class="notice-title">Tu navegador no permite grabar la pantalla</div>
-            ${ERROR_MESSAGES.UNSUPPORTED_BROWSER}
-            Usa <strong>Google Chrome, Microsoft Edge o Firefox</strong> actualizados en un ordenador.
-          </div>`;
-      notice.style.display = "flex";
-    }
+    if (canCaptureScreen()) return;
+    this.appEl.style.display = "none";
+    showDeviceScreen(document.getElementById("deviceScreen")!, isMobileDevice());
   }
 
   /**

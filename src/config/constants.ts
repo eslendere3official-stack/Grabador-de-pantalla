@@ -11,6 +11,8 @@ import type {
 // Nombre de la aplicación
 export const APP_NAME = "SCREENREC";
 export const APP_VERSION = "2.0.0";
+// Dirección publicada. Solo se usa si la app se abre como archivo local.
+export const APP_URL = "https://eslendere3official-stack.github.io/Grabador-de-pantalla/";
 export const APP_DESCRIPTION = "Grabador de pantalla profesional con superpoderes";
 
 // ============================================
@@ -120,6 +122,9 @@ export const ICONS: Record<string, string> = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8L19.7 11l-5.8 1.9L12 19l-1.9-6.1L4.3 11l5.8-2.2L12 3z"/></svg>',
   volume:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>',
+  share:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
   mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><line x1="12" y1="18" x2="12" y2="22"/></svg>',
   download:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
@@ -239,7 +244,7 @@ export const FAQ_ITEMS: { category: FaqCategory; question: string; answer: strin
     category: "Vídeo y audio",
     question: "¿Cómo grabo en vertical para Reels o TikTok?",
     answer:
-      "Selecciona <strong>Vertical 9:16</strong> en la orientación. La app recorta la zona central de la pantalla en tiempo real. Mientras grabas aparece un control deslizante que te permite <strong>mover el enfoque</strong> a izquierda o derecha para encuadrar lo que te interese. En el móvil, el formato vertical se selecciona solo.",
+      "Selecciona <strong>Vertical 9:16</strong> en la orientación. La app recorta la zona central de la pantalla en tiempo real. Mientras grabas aparece un control deslizante que te permite <strong>mover el enfoque</strong> a izquierda o derecha para encuadrar lo que te interese.",
   },
   {
     category: "Vídeo y audio",
@@ -275,7 +280,7 @@ export const FAQ_ITEMS: { category: FaqCategory; question: string; answer: strin
     category: "Dispositivos",
     question: "¿Puedo grabar desde el móvil o la tablet?",
     answer:
-      "No, y no es un fallo de la app ni de tu teléfono: <strong>ningún navegador móvil permite grabar la pantalla desde una página web</strong>. Es una limitación de Android y de iOS, así que le ocurre a cualquier grabador web. Para grabar necesitas un <strong>ordenador</strong>. Si lo que quieres es grabar la pantalla del móvil, usa su <strong>grabador integrado</strong>: desliza el dedo desde arriba y busca «Grabar pantalla». Desde el móvil sí puedes consultar tu biblioteca, tu perfil y esta ayuda.",
+      "No. SCREENREC graba desde un <strong>ordenador</strong>, porque los navegadores del móvil no ofrecen a las páginas web una captura de pantalla fiable. Si la abres en el móvil, puedes enviarte el enlace para seguir en el ordenador. Si lo que quieres es grabar la pantalla del móvil, usa su <strong>grabador integrado</strong>: desliza el dedo desde arriba y busca «Grabar pantalla».",
   },
   {
     category: "Dispositivos",
