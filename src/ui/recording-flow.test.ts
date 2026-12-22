@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Dashboard } from "./dashboard";
+import { library } from "@/core/library";
 import { ScreenRecorder } from "@/core/recorder";
 import { getUsedSeconds, saveLicense } from "@/core/usage";
 
@@ -18,12 +19,13 @@ const body = html
 const el = <T extends HTMLElement>(id: string): T => document.getElementById(id) as T;
 const flush = (ms = 0): Promise<unknown> => vi.advanceTimersByTimeAsync(ms);
 
-function fakeStream(): MediaStream {
-  const track = { stop: vi.fn(), onended: null };
+function fakeStream(withAudio = false): MediaStream {
+  const track = { stop: vi.fn(), onended: null, readyState: "live" };
   return {
     getTracks: () => [track],
     getVideoTracks: () => [track],
-    getAudioTracks: () => [],
+    getAudioTracks: () => (withAudio ? [track] : []),
+    addTrack: vi.fn(),
   } as unknown as MediaStream;
 }
 
@@ -49,6 +51,14 @@ beforeEach(() => {
     static isTypeSupported = (type: string): boolean => type.includes("webm");
   }
   vi.stubGlobal("MediaRecorder", FakeRecorder);
+  vi.stubGlobal(
+    "MediaStream",
+    class {
+      getAudioTracks = (): unknown[] => [];
+      getVideoTracks = (): unknown[] => [];
+      addTrack = vi.fn();
+    }
+  );
 
   const canvas = HTMLCanvasElement.prototype as unknown as Record<string, unknown>;
   canvas.captureStream = vi.fn(() => fakeStream());
@@ -120,10 +130,8 @@ describe("Flujo de grabación", () => {
   });
 
   it("avisa y apaga el micrófono si se deniega el permiso al activarlo", async () => {
-    saveLicense({ key: "K", activationId: null, checkedAt: Date.now() });
     getUserMedia.mockRejectedValue(Object.assign(new Error("no"), { name: "NotAllowedError" }));
     new Dashboard();
-    el("creatorMode").click();
     el("includeMic").click();
     await flush();
 
@@ -133,11 +141,8 @@ describe("Flujo de grabación", () => {
 
   it("graba sin micrófono y lo avisa si falla al empezar", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    saveLicense({ key: "K", activationId: null, checkedAt: Date.now() });
     new Dashboard();
-    el("creatorMode").click();
     el("includeMic").click();
-    el("countdownEnabled").click();
     await flush();
 
     getUserMedia.mockRejectedValue(new Error("desconectado"));
@@ -149,6 +154,142 @@ describe("Flujo de grabación", () => {
     await flush();
     expect(el("modalBox").textContent).toContain("No se pudo usar el micrófono");
     expect(el("actionFooter").style.display).toBe("grid");
+  });
+
+  it("permite narrar con el micrófono en el plan gratuito", async () => {
+    new Dashboard();
+    el("includeMic").click();
+    await flush();
+    getUserMedia.mockClear();
+    getUserMedia.mockImplementation(async () => fakeStream(true));
+
+    el("startBtn").click();
+    await flush(1000);
+
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(el("audioPill").textContent).toBe("Solo voz");
+    expect(el("modalOverlay").style.display).not.toBe("flex");
+  });
+
+  it("avisa si el vídeo no lleva el audio del sistema que se pidió", async () => {
+    new Dashboard();
+    el("startBtn").click();
+    await flush(2000);
+    expect(el("audioPill").textContent).toBe("Sin audio");
+
+    el("stopBtn").click();
+    await flush();
+    expect(el("modalBox").textContent).toContain("no incluye el audio del sistema");
+  });
+
+  it("no avisa si el audio del sistema se compartió o está apagado", async () => {
+    getDisplayMedia.mockImplementation(async () => fakeStream(true));
+    new Dashboard();
+    el("startBtn").click();
+    await flush(2000);
+    expect(el("audioPill").textContent).toBe("Con audio");
+    el("stopBtn").click();
+    await flush();
+    expect(el("modalOverlay").style.display).not.toBe("flex");
+
+    el("downloadLink").dispatchEvent(new Event("click"));
+    getDisplayMedia.mockImplementation(async () => fakeStream());
+    el("recordAudio").click();
+    el("startBtn").click();
+    await flush(2000);
+    el("stopBtn").click();
+    await flush();
+    expect(el("modalOverlay").style.display).not.toBe("flex");
+  });
+
+  it("no ofrece el audio del sistema donde el navegador no puede capturarlo", async () => {
+    vi.stubGlobal("navigator", {
+      mediaDevices: {
+        getDisplayMedia,
+        getUserMedia,
+        getSupportedConstraints: () => ({ width: true }),
+      },
+    });
+    new Dashboard();
+    const toggle = el<HTMLInputElement>("recordAudio");
+    expect(toggle.checked).toBe(false);
+
+    el("startBtn").click();
+    await flush(2000);
+    el("stopBtn").click();
+    await flush();
+    expect(toggle.disabled).toBe(true);
+    expect(el("modalOverlay").style.display).not.toBe("flex");
+  });
+
+  describe("cuenta atrás", () => {
+    const startWithCountdown = async (): Promise<void> => {
+      saveLicense({ key: "K", activationId: null, checkedAt: Date.now() });
+      new Dashboard();
+      el("creatorMode").click();
+      el("startBtn").click();
+      await flush();
+    };
+
+    it("empieza después de elegir qué compartir y antes de grabar", async () => {
+      let choose!: (stream: MediaStream) => void;
+      getDisplayMedia.mockImplementation(() => new Promise((r) => (choose = r)));
+      await startWithCountdown();
+      expect(getDisplayMedia).toHaveBeenCalledTimes(1);
+      expect(el("countdownOverlay").style.display).toBe("none");
+
+      choose(fakeStream());
+      await flush(100);
+      expect(el("countdownOverlay").style.display).toBe("flex");
+      expect(el("statusBadge").textContent).toBe("Prepárate");
+
+      await flush(3000);
+      expect(el("countdownOverlay").style.display).toBe("none");
+      expect(el("statusBadge").textContent).toContain("Grabando");
+    });
+
+    it("vuelve al inicio si se deja de compartir durante la cuenta", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const stream = fakeStream();
+      getDisplayMedia.mockResolvedValue(stream);
+      await startWithCountdown();
+      (stream.getVideoTracks()[0] as { readyState: string }).readyState = "ended";
+      await flush(3100);
+
+      expect(el("statusBadge").textContent).toBe("En espera");
+      expect(el<HTMLButtonElement>("startBtn").disabled).toBe(false);
+    });
+  });
+
+  it("pide confirmación antes de descartar una grabación sin guardar", async () => {
+    getDisplayMedia.mockImplementation(async () => fakeStream(true));
+    new Dashboard();
+    el("startBtn").click();
+    await flush(2000);
+    el("stopBtn").click();
+    await flush();
+
+    el("discardBtn").click();
+    expect(el("modalBox").textContent).toContain("no se podrá");
+    el("cancelDiscardBtn").click();
+    expect(el("actionFooter").style.display).toBe("grid");
+
+    el("discardBtn").click();
+    el("confirmDiscardBtn").click();
+    expect(el("actionFooter").style.display).toBe("none");
+  });
+
+  it("descarta sin preguntar si ya se descargó", async () => {
+    getDisplayMedia.mockImplementation(async () => fakeStream(true));
+    new Dashboard();
+    el("startBtn").click();
+    await flush(2000);
+    el("stopBtn").click();
+    await flush();
+
+    el("downloadLink").dispatchEvent(new Event("click"));
+    el("discardBtn").click();
+    expect(el("actionFooter").style.display).toBe("none");
   });
 
   it("no sustituye una grabación sin guardar sin preguntar", async () => {
@@ -166,5 +307,23 @@ describe("Flujo de grabación", () => {
     el("replaceRecordingBtn").click();
     await flush();
     expect(getDisplayMedia).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Biblioteca", () => {
+  it("recupera el nombre anterior si se renombra con uno vacío", async () => {
+    await library.add({ filename: "demo.mp4", blob: new Blob(["x"]), durationSeconds: 3 });
+    new Dashboard();
+    document.querySelector<HTMLElement>('[data-view="library"]')!.click();
+    document.querySelector<HTMLElement>('[data-action="rename"]')!.click();
+
+    const input = document.querySelector<HTMLInputElement>(".gallery-name-input")!;
+    input.value = "  ";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    await flush();
+
+    expect(document.querySelector(".gallery-name-input")).toBeNull();
+    expect(document.querySelector(".gallery-name")!.textContent).toBe("demo.mp4");
+    await library.clear();
   });
 });

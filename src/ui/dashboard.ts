@@ -48,16 +48,19 @@ import {
   isFormatSupported,
   isMobileDevice,
   canCaptureScreen,
+  canCaptureSystemAudio,
 } from "@/utils/detect";
 import { formatTime, formatFileSize } from "@/utils/format";
 import { Select, type SelectOption } from "./components/Select";
 import { Toggle } from "./components/Toggle";
+import { showDeviceScreen } from "./device-screen";
 import type {
   RecordingConfig,
   RecordingResult,
   WebcamPosition,
   WebcamSize,
   CreatorSource,
+  MissingSource,
 } from "@/types";
 import type { LibraryItem } from "@/core";
 
@@ -164,8 +167,8 @@ export class Dashboard {
   private isRecording = false;
   /** true desde que se pulsa grabar hasta que empieza la captura o se cancela. */
   private isStarting = false;
-  /** Fuentes del modo creador que fallaron en la grabación en curso. */
-  private missingSources: CreatorSource[] = [];
+  /** Fuentes pedidas que faltan en la grabación en curso. */
+  private missingSources: MissingSource[] = [];
   private tickInterval: number | null = null;
   private recordStartTime = 0;
   private recordLimitSeconds = Infinity;
@@ -198,63 +201,15 @@ export class Dashboard {
   }
 
   /**
-   * Comprueba si el dispositivo puede grabar la pantalla y adapta la interfaz.
+   * Si el dispositivo no puede grabar, sustituye la app por una sola pantalla.
    *
-   * En móviles y tablets **ningún navegador** permite capturar la pantalla desde
-   * una web. En lugar de bloquear la aplicación entera, se explica el motivo,
-   * se desactiva el botón de grabar y el resto (biblioteca, ayuda, perfil)
-   * sigue siendo utilizable.
+   * Sin grabar, el resto tampoco sirve: la biblioteca solo contiene lo grabado
+   * en ese mismo navegador.
    */
   private applyCaptureAvailability(): void {
-    const notice = document.getElementById("captureNotice");
-    const stageCard = document.querySelector<HTMLElement>(".stage-card");
-    const configPanel = document.getElementById("configPanel");
-
-    if (canCaptureScreen()) {
-      if (notice) notice.style.display = "none";
-      return;
-    }
-
-    const mobile = isMobileDevice();
-    this.startBtn.disabled = true;
-    this.startBtn.title = mobile
-      ? "La grabación de pantalla no está disponible en móviles"
-      : "Tu navegador no permite grabar la pantalla";
-
-    // La vista previa deja de ser pulsable si no se puede grabar.
-    (this.placeholderText as HTMLButtonElement).disabled = true;
-
-    // Si no se puede grabar, se retira toda la interfaz de captura: no tiene
-    // sentido mostrar vista previa ni ajustes que no se pueden usar.
-    this.appEl.classList.add("no-capture");
-    if (stageCard) stageCard.style.display = "none";
-    if (configPanel) configPanel.style.display = "none";
-    this.appEl.classList.add("no-config");
-
-    if (notice) {
-      notice.innerHTML = mobile
-        ? `
-          <span class="notice-icon">${ICONS.smartphone}</span>
-          <div class="notice-body">
-            <div class="notice-title">La grabación no está disponible en el móvil</div>
-            No es un fallo de tu teléfono: <strong>ningún navegador móvil permite grabar la
-            pantalla desde una página web</strong>, es una limitación de Android y iOS.
-            <ol>
-              <li>Para grabar, abre SCREENREC en un <strong>ordenador</strong> con Chrome, Edge o Firefox.</li>
-              <li>Si necesitas grabar el móvil, usa su <strong>grabador de pantalla integrado</strong>
-              (desliza desde arriba y busca "Grabar pantalla").</li>
-            </ol>
-            Mientras tanto, aquí puedes consultar tu <strong>biblioteca</strong>, tu <strong>perfil</strong> y la <strong>ayuda</strong>.
-          </div>`
-        : `
-          <span class="notice-icon">${ICONS.info}</span>
-          <div class="notice-body">
-            <div class="notice-title">Tu navegador no permite grabar la pantalla</div>
-            ${ERROR_MESSAGES.UNSUPPORTED_BROWSER}
-            Usa <strong>Google Chrome, Microsoft Edge o Firefox</strong> actualizados en un ordenador.
-          </div>`;
-      notice.style.display = "flex";
-    }
+    if (canCaptureScreen()) return;
+    this.appEl.style.display = "none";
+    showDeviceScreen(document.getElementById("deviceScreen")!, isMobileDevice());
   }
 
   /**
@@ -564,7 +519,23 @@ export class Dashboard {
       id: "recordAudio",
       label: `<span class="label-icon">${ICONS.volume}</span>Incluir audio del sistema`,
       labelAsHtml: true,
-      checked: DEFAULT_CONFIG.includeAudio,
+      checked: DEFAULT_CONFIG.includeAudio && canCaptureSystemAudio(),
+      disabled: !canCaptureSystemAudio(),
+    });
+    if (!canCaptureSystemAudio()) {
+      this.audioToggle.getElement().title =
+        "Este navegador no permite grabar el audio del sistema. Usa Chrome o Edge.";
+    }
+
+    this.micToggle = new Toggle({
+      id: "includeMic",
+      label: `<span class="label-icon">${ICONS.mic}</span>Narrar con mi micrófono`,
+      labelAsHtml: true,
+      checked: DEFAULT_CONFIG.includeMic,
+      onChange: (checked) => {
+        this.updateClipBar();
+        if (checked) void this.verifyCreatorSource("mic", this.micToggle);
+      },
     });
 
     this.initCreatorControls();
@@ -575,6 +546,7 @@ export class Dashboard {
     this.replacePlaceholder("framerate", this.framerateSelect.getElement());
     this.replacePlaceholder("quality", this.qualitySelect.getElement());
     this.replacePlaceholder("audioToggleWrapper", this.audioToggle.getElement());
+    this.replacePlaceholder("micToggleWrapper", this.micToggle.getElement());
 
     this.updateFormatPill();
   }
@@ -618,16 +590,6 @@ export class Dashboard {
       value: DEFAULT_CONFIG.webcamSize,
     });
 
-    this.micToggle = new Toggle({
-      id: "includeMic",
-      label: `<span class="label-icon">${ICONS.volume}</span>Narrar con mi micrófono`,
-      labelAsHtml: true,
-      checked: DEFAULT_CONFIG.includeMic,
-      onChange: (checked) => {
-        if (checked) void this.verifyCreatorSource("mic", this.micToggle);
-      },
-    });
-
     this.countdownToggle = new Toggle({
       id: "countdownEnabled",
       label: `<span class="label-icon">${ICONS.clock}</span>Cuenta atrás de ${COUNTDOWN_SECONDS} s`,
@@ -639,7 +601,6 @@ export class Dashboard {
     this.replacePlaceholder("webcamToggleWrapper", this.webcamToggle.getElement());
     this.replacePlaceholder("webcamPosition", this.webcamPositionSelect.getElement());
     this.replacePlaceholder("webcamSize", this.webcamSizeSelect.getElement());
-    this.replacePlaceholder("micToggleWrapper", this.micToggle.getElement());
     this.replacePlaceholder("countdownToggleWrapper", this.countdownToggle.getElement());
 
     const icon = document.getElementById("creatorIcon");
@@ -678,6 +639,7 @@ export class Dashboard {
     } catch (error) {
       toggle.setChecked(false);
       this.updateCreatorOptions();
+      this.updateClipBar();
       this.showAlertModal(
         source === "mic" ? "Micrófono no disponible" : "Cámara no disponible",
         `${(error as Error).message} Revisa el permiso en el icono que hay junto a la dirección de la página y vuelve a activarlo.`
@@ -895,7 +857,7 @@ export class Dashboard {
           this.handleRecordingStart();
           break;
         case "warning":
-          this.missingSources.push(data as CreatorSource);
+          this.missingSources.push(data as MissingSource);
           break;
         case "stop":
           this.handleRecordingStop(data as RecordingResult);
@@ -965,9 +927,12 @@ export class Dashboard {
 
     const audioPill = document.getElementById("audioPill");
     if (audioPill) {
-      const withAudio = this.audioToggle.getChecked();
-      audioPill.textContent = withAudio ? "Con audio" : "Sin audio";
-      audioPill.classList.toggle("off", !withAudio);
+      // Lo que falta en la grabación en curso no se anuncia como incluido.
+      const system = this.audioToggle.getChecked() && !this.missingSources.includes("systemAudio");
+      const mic = this.micToggle.getChecked() && !this.missingSources.includes("mic");
+      audioPill.textContent =
+        system && mic ? "Audio y voz" : system ? "Con audio" : mic ? "Solo voz" : "Sin audio";
+      audioPill.classList.toggle("off", !system && !mic);
     }
   }
 
@@ -1010,7 +975,7 @@ export class Dashboard {
     this.planBarFill.style.width = `${Math.max(0, Math.min(100, (remaining / limit) * 100))}%`;
     this.planNote.textContent =
       remaining > 0
-        ? "3 minutos gratis por grabación. El crédito se renueva mañana."
+        ? "3 minutos gratis al día. El crédito se renueva mañana."
         : "Crédito agotado. Vuelve mañana o desbloquea Pro para grabar sin límites.";
     this.upgradeBtn.style.display = "flex";
     this.userPlan.textContent = "Plan gratuito";
@@ -1072,17 +1037,18 @@ export class Dashboard {
         webcam: creatorOn && this.webcamToggle.getChecked(),
         webcamPosition: this.webcamPositionSelect.getValue() as WebcamPosition,
         webcamSize: this.webcamSizeSelect.getValue() as WebcamSize,
-        includeMic: creatorOn && this.micToggle.getChecked(),
+        includeMic: this.micToggle.getChecked(),
         countdown: creatorOn && this.countdownToggle.getChecked(),
       };
 
-      // La cuenta atrás da tiempo a colocar las ventanas antes de grabar.
-      if (config.countdown) {
-        await this.runCountdown();
-      }
-
+      // La cuenta atrás va después de elegir qué compartir y justo antes de
+      // grabar, para dar tiempo a prepararse.
       // El resultado llega por el evento "stop"; los fallos, por "error".
-      await recorder.startRecording(config, this.previewVideo);
+      await recorder.startRecording(
+        config,
+        this.previewVideo,
+        config.countdown ? () => this.runCountdown() : undefined
+      );
     } catch (error) {
       console.error("Error al iniciar grabación:", error);
       this.handleRecordingError(error as Error);
@@ -1106,6 +1072,7 @@ export class Dashboard {
     this.recLimitEl.textContent = formatClock(this.recordLimitSeconds);
     this.recCounter.style.display = "inline-flex";
     this.updateUIForRecording();
+    this.updateClipBar();
     // El grabador centra el enfoque al arrancar; se respeta el del deslizador.
     recorder.updatePanValue(parseFloat(this.panSlider.value) / 100);
     this.startTick();
@@ -1167,6 +1134,12 @@ export class Dashboard {
 
     return new Promise((resolve) => {
       let remaining = COUNTDOWN_SECONDS;
+      // Al compartir otra pestaña el navegador salta a ella: el título deja ver
+      // la cuenta desde allí.
+      const pageTitle = document.title;
+      document.title = `${remaining}… ${pageTitle}`;
+      this.placeholderText.style.display = "none";
+      this.statusBadge.textContent = "Prepárate";
       number.textContent = String(remaining);
       overlay.style.display = "flex";
 
@@ -1175,10 +1148,12 @@ export class Dashboard {
         if (remaining <= 0) {
           window.clearInterval(tick);
           overlay.style.display = "none";
+          document.title = pageTitle;
           resolve();
           return;
         }
         number.textContent = String(remaining);
+        document.title = `${remaining}… ${pageTitle}`;
         // Reinicia la animación en cada número.
         number.classList.remove("tick");
         void number.offsetWidth;
@@ -1253,14 +1228,36 @@ export class Dashboard {
     this.lockControls(false);
 
     if (this.missingSources.length > 0) {
-      const names = this.missingSources.map((s) => (s === "mic" ? "el micrófono" : "la cámara"));
-      this.showAlertModal(
-        "Se grabó sin una de tus fuentes",
-        `No se pudo usar ${names.join(" ni ")}, así que el vídeo no lo incluye. Comprueba que esté conectado y que el navegador tenga permiso.`
-      );
+      this.showMissingSources();
     } else if (this.limitReached) {
       this.openProModal(true);
     }
+  }
+
+  /**
+   * Avisa de lo que se pidió y no está en el vídeo recién grabado.
+   */
+  private showMissingSources(): void {
+    const messages: string[] = [];
+    const devices = this.missingSources.filter((source) => source !== "systemAudio");
+
+    if (devices.length > 0) {
+      const names = devices.map((s) => (s === "mic" ? "el micrófono" : "la cámara"));
+      messages.push(
+        `No se pudo usar ${names.join(" ni ")}, así que el vídeo no lo incluye. Comprueba que esté conectado y que el navegador tenga permiso.`
+      );
+    }
+    if (this.missingSources.includes("systemAudio")) {
+      messages.push(
+        "El vídeo no incluye el audio del sistema, porque no se compartió. La próxima vez, activa <strong>Compartir audio</strong> en la ventana donde eliges qué grabar. Si no lo necesitas, apaga <strong>Incluir audio del sistema</strong>."
+      );
+    }
+
+    const title =
+      devices.length > 0 ? "Se grabó sin una de tus fuentes" : "Se grabó sin el audio del sistema";
+    // Ya avisado: el siguiente cambio de ajustes parte de lo que está activado.
+    this.missingSources = [];
+    this.showAlertModal(title, messages.join("<br /><br />"));
   }
 
   /**
@@ -1345,9 +1342,39 @@ export class Dashboard {
   }
 
   /**
-   * Descarta la grabación actual.
+   * Descarta la grabación actual, con confirmación si se perdería.
    */
   private handleDiscard(): void {
+    if (!this.hasUnsavedRecording()) {
+      this.discardCurrent();
+      return;
+    }
+
+    this.modalBox.classList.remove("modal-wide");
+    this.modalBox.innerHTML = `
+      <h2>${ICONS.trash} Descartar grabación</h2>
+      <p class="modal-sub">
+        No la has descargado ni guardado en la biblioteca. Si la descartas, no se podrá
+        recuperar.
+      </p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="cancelDiscardBtn">Volver</button>
+        <button class="btn btn-primary" id="confirmDiscardBtn">Descartar</button>
+      </div>
+    `;
+    this.modalOverlay.style.display = "flex";
+
+    document.getElementById("cancelDiscardBtn")!.addEventListener("click", () => this.closeModal());
+    document.getElementById("confirmDiscardBtn")!.addEventListener("click", () => {
+      this.closeModal();
+      this.discardCurrent();
+    });
+  }
+
+  /**
+   * Suelta la grabación actual y vuelve al estado inicial.
+   */
+  private discardCurrent(): void {
     this.releaseCurrentRecording();
     this.resetUI();
   }
@@ -1362,7 +1389,7 @@ export class Dashboard {
     this.resolutionSelect.setDisabled(locked);
     this.framerateSelect.setDisabled(locked);
     this.qualitySelect.setDisabled(locked);
-    this.audioToggle.setDisabled(locked);
+    this.audioToggle.setDisabled(locked || !canCaptureSystemAudio());
 
     // Los ajustes del modo creador tampoco deben cambiarse a mitad de captura.
     this.creatorToggle.setDisabled(locked);
@@ -1438,6 +1465,8 @@ export class Dashboard {
     this.recTimer.textContent = "00:00:00";
     this.statusBadge.classList.remove("active");
     this.statusBadge.textContent = "En espera";
+    this.missingSources = [];
+    this.updateClipBar();
 
     const isVertical = this.orientationSelect.getValue() === "vertical";
     this.videoStage.classList.toggle("vertical", isVertical);
@@ -1560,7 +1589,11 @@ export class Dashboard {
       const commit = (): void => {
         if (this.renamingId !== item.id) return;
         this.renamingId = null;
-        void library.rename(item.id, input.value);
+        // Con un nombre no válido la biblioteca no cambia ni avisa: hay que
+        // redibujar para volver al nombre anterior.
+        void library.rename(item.id, input.value).then((renamed) => {
+          if (!renamed) this.renderGallery();
+        });
       };
       input.addEventListener("keydown", (e) => {
         if (e.key === "Enter") commit();
@@ -1770,7 +1803,7 @@ export class Dashboard {
       <h3 class="card-title">Mi plan</h3>
       <div class="data-list">
         <div class="data-row"><span class="data-label">Plan actual</span><span class="data-value">${pro ? "SCREENREC Pro" : "Gratuito"}</span></div>
-        <div class="data-row"><span class="data-label">Duración por grabación</span><span class="data-value">${pro ? "Sin límite" : "3 minutos"}</span></div>
+        <div class="data-row"><span class="data-label">Tiempo de grabación</span><span class="data-value">${pro ? "Sin límite" : "3 minutos al día"}</span></div>
         <div class="data-row"><span class="data-label">Resolución máxima</span><span class="data-value">${pro ? "4K (2160p)" : "1080p"}</span></div>
         <div class="data-row"><span class="data-label">Fotogramas por segundo</span><span class="data-value">${pro ? "60 FPS" : "30 FPS"}</span></div>
         <div class="data-row"><span class="data-label">Calidad máxima</span><span class="data-value">${pro ? "30 Mbps" : "8 Mbps"}</span></div>
@@ -1803,7 +1836,7 @@ export class Dashboard {
     this.modalBox.innerHTML = `
       <h2>${ICONS.logout} Quitar Pro de este navegador</h2>
       <p class="modal-sub">
-        Volverás al plan gratuito aquí (3 minutos por grabación y 1080p) y podrás usar tu
+        Volverás al plan gratuito aquí (3 minutos al día y 1080p) y podrás usar tu
         clave en otro dispositivo. Tus grabaciones guardadas <strong>no se borran</strong>.
         Esto <strong>no cancela la suscripción</strong>: eso se hace en tu portal de Polar.
       </p>
@@ -1885,11 +1918,11 @@ export class Dashboard {
     const planRows: { label: string; value: string; strong?: boolean }[] = [
       { label: "Plan actual", value: pro ? "SCREENREC Pro" : "Gratuito", strong: true },
       {
-        label: pro ? "Tiempo de grabación" : "Crédito restante hoy",
+        label: "Crédito restante hoy",
         value: pro ? "Ilimitado" : formatClock(getRemainingSeconds()),
         strong: true,
       },
-      { label: "Duración por grabación", value: pro ? "Sin límite" : "3 minutos" },
+      { label: "Tiempo de grabación", value: pro ? "Sin límite" : "3 minutos al día" },
       { label: "Resolución máxima", value: pro ? "4K (2160p)" : "1080p" },
       { label: "Fotogramas por segundo", value: pro ? "60 FPS" : "30 FPS" },
       { label: "Modo creador", value: pro ? "Incluido" : "Solo Pro" },
@@ -1911,7 +1944,7 @@ export class Dashboard {
       { label: "Captura de pantalla", ok: canCaptureScreen() },
       { label: "Grabación de vídeo", ok: support.mediaRecorder },
       { label: "Procesado de vídeo", ok: support.canvasCaptureStream },
-      { label: "Audio del sistema", ok: support.audioContext },
+      { label: "Audio del sistema", ok: support.audioContext && canCaptureSystemAudio() },
       { label: "Exportar en MP4 (H.264)", ok: isFormatSupported("mp4") },
       { label: "Exportar en WebM (VP9)", ok: isFormatSupported("webm") },
     ];
@@ -2011,13 +2044,11 @@ export class Dashboard {
 
     let subtitle = "Desbloquea todo el potencial de SCREENREC.";
     if (limitHit) {
-      subtitle =
-        "Has alcanzado el límite de 3 minutos del plan gratuito. Desbloquea Pro para grabar sin límites.";
+      subtitle = "Has usado los 3 minutos gratis de hoy. Desbloquea Pro para grabar sin límites.";
     } else if (blockedSetting) {
       subtitle = `Para grabar con ${settingNames[blockedSetting]} necesitas el plan Pro.`;
     } else if (blockedFeature === "creator") {
-      subtitle =
-        "El modo creador (cámara en círculo, narración con micrófono y cuenta atrás) es una función Pro.";
+      subtitle = "El modo creador (tu cámara en círculo y cuenta atrás) es una función Pro.";
     }
 
     this.modalBox.innerHTML = `

@@ -91,30 +91,24 @@ export function resolveFormat(preferred: "mp4" | "webm"): ResolvedFormat {
 /**
  * Indica si se está usando un móvil o tablet.
  *
- * Es relevante porque **ningún navegador móvil permite capturar la pantalla**
- * desde una web: en Android la API existe pero rechaza siempre la petición, y
- * en iOS no está disponible. Detectarlo permite explicarlo con claridad en vez
- * de mostrar un error genérico.
+ * En "ver como ordenador" el navegador se presenta como si fuera de escritorio:
+ * - iPhone y iPad dicen ser un Mac, pero ningún Mac tiene pantalla táctil.
+ * - Android dice ser Linux. Se reconoce porque se maneja con el dedo y no ofrece
+ *   la captura de pantalla. Un portátil táctil sí la ofrece, y no se bloquea.
  *
  * @returns {boolean} true si el dispositivo es móvil o tablet.
  */
 export function isMobileDevice(): boolean {
   try {
-    const nav = navigator as Navigator & {
-      userAgentData?: { mobile?: boolean };
-      maxTouchPoints?: number;
-    };
-
-    if (typeof nav.userAgentData?.mobile === "boolean") {
-      return nav.userAgentData.mobile;
-    }
+    const nav = navigator as Navigator & { userAgentData?: { mobile?: boolean } };
+    if (nav.userAgentData?.mobile) return true;
 
     const ua = nav.userAgent ?? "";
-    if (/Android|iPhone|iPod|IEMobile|Opera Mini/i.test(ua)) return true;
+    if (/Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Tablet;|Silk/i.test(ua)) return true;
 
-    // iPad moderno se identifica como Mac: se distingue por el táctil.
-    const isIpad = /Macintosh/i.test(ua) && (nav.maxTouchPoints ?? 0) > 1;
-    return isIpad || /iPad|Tablet|Silk/i.test(ua);
+    if (/Macintosh/i.test(ua) && (nav.maxTouchPoints ?? 0) > 1) return true;
+
+    return !isDisplayMediaSupported() && window.matchMedia("(pointer: coarse)").matches;
   } catch {
     return false;
   }
@@ -126,6 +120,21 @@ export function isMobileDevice(): boolean {
  */
 export function canCaptureScreen(): boolean {
   return isDisplayMediaSupported() && !isMobileDevice();
+}
+
+/**
+ * Indica si el navegador puede capturar el audio del sistema o de una pestaña.
+ *
+ * Firefox y Safari no lo permiten y no hay forma directa de preguntarlo. Se
+ * deduce de `suppressLocalAudioPlayback`, una opción de esa misma captura que
+ * solo existe en los navegadores que la admiten.
+ *
+ * @returns {boolean} false si se sabe que no es posible.
+ */
+export function canCaptureSystemAudio(): boolean {
+  const supported = navigator.mediaDevices?.getSupportedConstraints?.();
+  if (!supported) return true;
+  return "suppressLocalAudioPlayback" in supported;
 }
 
 /**

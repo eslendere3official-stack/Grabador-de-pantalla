@@ -17,14 +17,15 @@
 - **⚡ Tasa de Fotogramas**: 30 FPS (estándar) o 60 FPS (ultra fluido).
 - **🎚️ Bitrate Ajustable**: 8 Mbps (Alta), 16 Mbps (Extrema), 30 Mbps (Sin Pérdidas).
 - **🎬 Formatos de Salida**: MP4 (H.264) o WebM (VP9/VP8) con **fallback inteligente**.
-- **🔊 Audio del Sistema**: Opción para incluir o excluir el audio de la pestaña.
+- **🔊 Audio del Sistema**: Opción para incluir o excluir el audio de la pestaña (solo en Chrome, Edge y similares).
+- **🎙️ Micrófono**: Narra con tu voz, mezclada con el audio del sistema.
 - **🖥️ Vista Previa en Vivo**: Visualización en tiempo real de lo que se está grabando.
 - **🎞️ Reproductor Integrado**: Revisa el video antes de descargarlo.
 - **💾 Gestión de Archivos**: Descargar o descartar el video con nombre automático.
-- **🧑‍🏫 Modo creador (Pro)**: Tu cámara en círculo, narración con micrófono y cuenta atrás.
+- **🧑‍🏫 Modo creador (Pro)**: Tu cámara en círculo y cuenta atrás.
 - **📚 Biblioteca local**: Las grabaciones se guardan en el navegador; no se suben a ningún servidor.
 - **🔒 Bloqueo de Controles**: Evita cambios accidentales durante la grabación.
-- **📱 Diseño Responsive**: La biblioteca, el perfil y la ayuda funcionan en el móvil. Grabar requiere un ordenador: los navegadores móviles no permiten capturar la pantalla.
+- **📱 Diseño Responsive**: Se adapta al tamaño de la ventana. Grabar requiere un ordenador; en el móvil se muestra una pantalla para enviarse el enlace.
 
 ---
 

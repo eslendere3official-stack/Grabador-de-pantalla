@@ -1,9 +1,9 @@
 /**
  * Comportamiento en móviles.
  *
- * Ningún navegador móvil permite capturar la pantalla desde una web, así que la
- * app debe explicarlo con claridad y seguir siendo utilizable (biblioteca,
- * perfil y ayuda) en lugar de mostrar un muro de "navegador no soportado".
+ * SCREENREC graba desde el ordenador. En un móvil se muestra una sola pantalla
+ * para enviarse el enlace, también con "ver como ordenador", sin bloquear a los
+ * portátiles con pantalla táctil.
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
@@ -26,19 +26,47 @@ function loadBodyMarkup(): string {
   return match[1].replace(/<script[\s\S]*?<\/script>/gi, "");
 }
 
+const LINUX_UA =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+const MAC_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.0 Safari/605.1.15";
+const WINDOWS_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36";
+
+interface Device {
+  userAgent: string;
+  mobile?: boolean;
+  touch?: boolean;
+  /** El dedo es la forma principal de manejarlo. */
+  coarse?: boolean;
+  capture?: boolean;
+}
+
 /**
  * Simula un dispositivo concreto.
- * @param {string} userAgent - User agent a simular.
- * @param {boolean} mobile - Valor de userAgentData.mobile.
+ * @param {Device} device - Cómo se identifica y qué admite.
+ * @param {object} [extra] - Otras funciones del navegador.
  */
-function stubDevice(userAgent: string, mobile: boolean): void {
+function stubDevice(device: Device, extra: object = {}): void {
   vi.stubGlobal("navigator", {
-    userAgent,
-    userAgentData: { mobile },
-    maxTouchPoints: mobile ? 5 : 0,
-    mediaDevices: { getDisplayMedia: vi.fn() },
+    userAgent: device.userAgent,
+    ...(device.mobile === undefined ? {} : { userAgentData: { mobile: device.mobile } }),
+    maxTouchPoints: device.touch ? 5 : 0,
+    mediaDevices: device.capture ? { getDisplayMedia: vi.fn() } : {},
+    ...extra,
   });
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    matches: query === "(pointer: coarse)" && !!device.coarse,
+  }));
 }
+
+const ANDROID: Device = { userAgent: ANDROID_UA, mobile: true, touch: true, coarse: true };
+
+const open = async (): Promise<void> => {
+  const { Dashboard } = await import("./dashboard");
+  new Dashboard();
+};
+const isShown = (id: string): boolean => document.getElementById(id)!.style.display !== "none";
 
 beforeEach(() => {
   document.body.innerHTML = loadBodyMarkup();
@@ -56,88 +84,104 @@ afterEach(() => {
   vi.resetModules();
 });
 
-describe("En un móvil Android", () => {
-  it("detecta el dispositivo como móvil y descarta la captura de pantalla", async () => {
-    stubDevice(ANDROID_UA, true);
-    const { isMobileDevice, canCaptureScreen } = await import("@/utils/detect");
+describe("Dispositivos que no pueden grabar", () => {
+  const devices: [string, Device][] = [
+    ["Android", ANDROID],
+    ["Android que ofrece la captura pero la rechaza", { ...ANDROID, capture: true }],
+    [
+      "Android con «ver como ordenador»",
+      { userAgent: LINUX_UA, mobile: false, touch: true, coarse: true },
+    ],
+    [
+      "iPhone o iPad con «ver como ordenador»",
+      { userAgent: MAC_UA, touch: true, coarse: true, capture: true },
+    ],
+  ];
 
-    expect(isMobileDevice()).toBe(true);
-    // getDisplayMedia existe en Android pero siempre rechaza: no sirve.
-    expect(canCaptureScreen()).toBe(false);
-  });
+  it.each(devices)(
+    "%s: muestra solo la pantalla para seguir en el ordenador",
+    async (_, device) => {
+      stubDevice(device);
+      await open();
 
-  it("no bloquea la app: mantiene la interfaz y desactiva solo el grabar", async () => {
-    stubDevice(ANDROID_UA, true);
-    const { Dashboard } = await import("./dashboard");
-    new Dashboard();
+      expect(isShown("app")).toBe(false);
+      expect(isShown("deviceScreen")).toBe(true);
+      expect(document.querySelector(".device-title")!.textContent).toBe("Graba desde tu ordenador");
+    }
+  );
 
-    // La app sigue en pie (antes se reemplazaba todo el body por un error).
-    expect(document.getElementById("app")).not.toBeNull();
-    expect(document.querySelectorAll(".nav-item").length).toBeGreaterThan(0);
+  it("un ordenador con un navegador antiguo recibe otra explicación", async () => {
+    stubDevice({ userAgent: WINDOWS_UA, mobile: false });
+    await open();
 
-    const startBtn = document.getElementById("startBtn") as HTMLButtonElement;
-    expect(startBtn.disabled).toBe(true);
-  });
-
-  it("explica el motivo y qué hacer en su lugar", async () => {
-    stubDevice(ANDROID_UA, true);
-    const { Dashboard } = await import("./dashboard");
-    new Dashboard();
-
-    const notice = document.getElementById("captureNotice")!;
-    expect(notice.style.display).toBe("flex");
-
-    const text = notice.textContent ?? "";
-    expect(text).toMatch(/móvil/i);
-    expect(text).toMatch(/ordenador/i);
-    // Debe sugerir el grabador integrado del teléfono.
-    expect(text).toMatch(/grabador/i);
-  });
-
-  it("retira toda la interfaz de captura, dejando solo el aviso", async () => {
-    stubDevice(ANDROID_UA, true);
-    const { Dashboard } = await import("./dashboard");
-    new Dashboard();
-
-    // Sin posibilidad de grabar, la vista previa y los ajustes no aportan nada.
-    const stage = document.querySelector<HTMLElement>(".stage-card")!;
-    expect(stage.style.display).toBe("none");
-    expect(document.getElementById("configPanel")!.style.display).toBe("none");
-
-    // El aviso sí se muestra, dentro de la pestaña Grabar.
-    const notice = document.getElementById("captureNotice")!;
-    expect(notice.style.display).toBe("flex");
-    expect(document.getElementById("view-dashboard")!.contains(notice)).toBe(true);
-
-    // Y el layout deja de reservar la columna de configuración.
-    expect(document.getElementById("app")!.classList.contains("no-config")).toBe(true);
-    expect(document.getElementById("app")!.classList.contains("no-capture")).toBe(true);
-  });
-
-  it("permite seguir usando la biblioteca y la ayuda", async () => {
-    stubDevice(ANDROID_UA, true);
-    const { Dashboard } = await import("./dashboard");
-    new Dashboard();
-
-    document.querySelector<HTMLButtonElement>('.nav-item[data-view="library"]')!.click();
-    expect(document.getElementById("view-library")!.style.display).toBe("flex");
-
-    document.querySelector<HTMLButtonElement>('.nav-item[data-view="support"]')!.click();
-    expect(document.querySelectorAll(".faq-item").length).toBeGreaterThan(0);
+    expect(isShown("app")).toBe(false);
+    expect(document.querySelector(".device-title")!.textContent).toMatch(/navegador no puede/);
   });
 });
 
-describe("En un ordenador", () => {
-  it("permite grabar y no muestra el aviso", async () => {
-    stubDevice(
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-      false
-    );
-    const { Dashboard } = await import("./dashboard");
-    new Dashboard();
+describe("Ordenadores que pueden grabar", () => {
+  it.each<[string, Device]>([
+    ["sin pantalla táctil", { userAgent: WINDOWS_UA, mobile: false, capture: true }],
+    ["portátil táctil", { userAgent: WINDOWS_UA, mobile: false, touch: true, capture: true }],
+    [
+      "convertible usado como tableta",
+      { userAgent: WINDOWS_UA, mobile: false, touch: true, coarse: true, capture: true },
+    ],
+    ["Mac", { userAgent: MAC_UA, capture: true }],
+  ])("%s: abre el grabador", async (_, device) => {
+    stubDevice(device);
+    await open();
 
-    const startBtn = document.getElementById("startBtn") as HTMLButtonElement;
-    expect(startBtn.disabled).toBe(false);
-    expect(document.getElementById("captureNotice")!.style.display).toBe("none");
+    expect(isShown("app")).toBe(true);
+    expect(isShown("deviceScreen")).toBe(false);
+    expect((document.getElementById("startBtn") as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe("Enviarse el enlace", () => {
+  it("abre el menú de compartir del móvil", async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    stubDevice(ANDROID, { share });
+    await open();
+    document.getElementById("deviceShareBtn")!.click();
+
+    expect(share).toHaveBeenCalledWith({
+      title: "SCREENREC",
+      url: location.origin + location.pathname,
+    });
+  });
+
+  it("sin menú de compartir, solo ofrece copiar", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    stubDevice(ANDROID, { clipboard: { writeText } });
+    await open();
+    expect(document.getElementById("deviceShareBtn")).toBeNull();
+
+    document.getElementById("deviceCopyBtn")!.click();
+    await vi.waitFor(() =>
+      expect(document.getElementById("deviceCopyBtn")!.textContent).toContain("Enlace copiado")
+    );
+  });
+
+  it("si no se puede copiar, muestra el enlace", async () => {
+    stubDevice(ANDROID);
+    await open();
+    document.getElementById("deviceCopyBtn")!.click();
+    await vi.waitFor(() =>
+      expect(document.getElementById("deviceLink")!.textContent).toBe(
+        location.origin + location.pathname
+      )
+    );
+  });
+});
+
+describe("Tamaño con «ver como ordenador»", () => {
+  it("agranda solo cuando el móvil encoge la página", async () => {
+    const { getFitScale } = await import("./device-screen");
+    expect(getFitScale(412, 840, 412, 915)).toBe(1);
+    expect(getFitScale(980, 1900, 412, 915)).toBeCloseTo(2.38, 2);
+    // iPhone girado: la pantalla sigue diciendo 390 de ancho.
+    expect(getFitScale(844, 340, 390, 844)).toBe(1);
+    expect(getFitScale(0, 0, 0, 0)).toBe(1);
   });
 });
