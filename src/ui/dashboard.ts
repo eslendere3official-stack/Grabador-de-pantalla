@@ -17,6 +17,7 @@ import {
   getOtpChannel,
   estimateStorage,
   requestPersistentStorage,
+  checkCreatorSource,
 } from "@/core";
 import {
   DEFAULT_CONFIG,
@@ -50,7 +51,13 @@ import { formatTime, formatFileSize } from "@/utils/format";
 import { validateEmail } from "@/utils/email";
 import { Select, type SelectOption } from "./components/Select";
 import { Toggle } from "./components/Toggle";
-import type { RecordingConfig, RecordingResult, WebcamPosition, WebcamSize } from "@/types";
+import type {
+  RecordingConfig,
+  RecordingResult,
+  WebcamPosition,
+  WebcamSize,
+  CreatorSource,
+} from "@/types";
 import type { LibraryItem } from "@/core";
 
 /** Ajustes que pueden estar reservados al plan Pro. */
@@ -152,7 +159,12 @@ export class Dashboard {
   private currentRecording: RecordingResult | null = null;
   private currentDuration = 0;
   private savedCurrentToLibrary = false;
+  private downloadedCurrent = false;
   private isRecording = false;
+  /** true desde que se pulsa grabar hasta que empieza la captura o se cancela. */
+  private isStarting = false;
+  /** Fuentes del modo creador que fallaron en la grabación en curso. */
+  private missingSources: CreatorSource[] = [];
   private tickInterval: number | null = null;
   private recordStartTime = 0;
   private recordLimitSeconds = Infinity;
@@ -581,7 +593,10 @@ export class Dashboard {
       label: `<span class="label-icon">${ICONS.record}</span>Mi cámara en círculo`,
       labelAsHtml: true,
       checked: DEFAULT_CONFIG.webcam,
-      onChange: () => this.updateCreatorOptions(),
+      onChange: (checked) => {
+        this.updateCreatorOptions();
+        if (checked) void this.verifyCreatorSource("webcam", this.webcamToggle);
+      },
     });
 
     this.webcamPositionSelect = new Select({
@@ -603,6 +618,9 @@ export class Dashboard {
       label: `<span class="label-icon">${ICONS.volume}</span>Narrar con mi micrófono`,
       labelAsHtml: true,
       checked: DEFAULT_CONFIG.includeMic,
+      onChange: (checked) => {
+        if (checked) void this.verifyCreatorSource("mic", this.micToggle);
+      },
     });
 
     this.countdownToggle = new Toggle({
@@ -641,6 +659,25 @@ export class Dashboard {
       return;
     }
     this.updateCreatorOptions();
+  }
+
+  /**
+   * Comprueba el permiso de la cámara o el micrófono al activarlos.
+   * Si no se puede usar, apaga el interruptor y explica el motivo.
+   * @param {CreatorSource} source - Fuente activada.
+   * @param {Toggle} toggle - Interruptor correspondiente.
+   */
+  private async verifyCreatorSource(source: CreatorSource, toggle: Toggle): Promise<void> {
+    try {
+      await checkCreatorSource(source);
+    } catch (error) {
+      toggle.setChecked(false);
+      this.updateCreatorOptions();
+      this.showAlertModal(
+        source === "mic" ? "Micrófono no disponible" : "Cámara no disponible",
+        `${(error as Error).message} Revisa el permiso en el icono que hay junto a la dirección de la página y vuelve a activarlo.`
+      );
+    }
   }
 
   /**
@@ -818,6 +855,14 @@ export class Dashboard {
     this.stopBtn.addEventListener("click", () => void this.handleStopRecording());
     this.discardBtn.addEventListener("click", () => this.handleDiscard());
     this.saveLibraryBtn.addEventListener("click", () => void this.handleSaveToLibrary());
+    this.downloadLink.addEventListener("click", () => {
+      this.downloadedCurrent = true;
+    });
+
+    // Cerrar la página a mitad de una grabación, o sin guardarla, la perdería.
+    window.addEventListener("beforeunload", (e) => {
+      if (this.isRecording || this.hasUnsavedRecording()) e.preventDefault();
+    });
     this.upgradeBtn.addEventListener("click", () => this.openProModal());
     this.fullscreenBtn.addEventListener("click", () => this.toggleFullscreen());
 
@@ -842,7 +887,10 @@ export class Dashboard {
     recorder.subscribe((event, data) => {
       switch (event) {
         case "start":
-          this.isRecording = true;
+          this.handleRecordingStart();
+          break;
+        case "warning":
+          this.missingSources.push(data as CreatorSource);
           break;
         case "stop":
           this.handleRecordingStop(data as RecordingResult);
@@ -995,16 +1043,25 @@ export class Dashboard {
    * Inicia la grabación aplicando el límite del plan.
    */
   private async handleStartRecording(): Promise<void> {
-    if (this.isRecording) return;
+    if (this.isRecording || this.isStarting) return;
 
     if (!canRecord()) {
       this.openProModal(true);
       return;
     }
 
+    // Grabar de nuevo sustituye el resultado anterior: no perderlo sin avisar.
+    if (this.hasUnsavedRecording()) {
+      this.confirmDiscardAndRecord();
+      return;
+    }
+
     try {
+      this.isStarting = true;
+      this.missingSources = [];
+      this.releaseCurrentRecording();
       this.lockControls(true);
-      this.updateUIForRecording();
+      this.updateUIForStarting();
 
       const creatorOn = this.creatorToggle.getChecked() && isPro();
 
@@ -1028,22 +1085,79 @@ export class Dashboard {
         await this.runCountdown();
       }
 
-      this.isRecording = true;
-      this.remainingAtStart = getRemainingSeconds();
-      this.recordLimitSeconds = getRecordingLimitSeconds();
-      this.limitReached = false;
-      this.elapsedSeconds = 0;
-      this.recordStartTime = Date.now();
-      this.recLimitEl.textContent = formatClock(this.recordLimitSeconds);
-      this.recCounter.style.display = "inline-flex";
-      this.startTick();
-
-      this.currentRecording = await recorder.startRecording(config, this.previewVideo);
+      // El resultado llega por el evento "stop"; los fallos, por "error".
+      await recorder.startRecording(config, this.previewVideo);
     } catch (error) {
       console.error("Error al iniciar grabación:", error);
-      this.stopTick();
       this.handleRecordingError(error as Error);
     }
+  }
+
+  /**
+   * La captura ha empezado de verdad: arranca el contador y el límite del plan.
+   *
+   * No se hace antes porque elegir qué compartir y conceder permisos puede
+   * llevar un rato, y ese tiempo no debe gastar el crédito gratuito.
+   */
+  private handleRecordingStart(): void {
+    this.isStarting = false;
+    this.isRecording = true;
+    this.remainingAtStart = getRemainingSeconds();
+    this.recordLimitSeconds = getRecordingLimitSeconds();
+    this.limitReached = false;
+    this.elapsedSeconds = 0;
+    this.recordStartTime = Date.now();
+    this.recLimitEl.textContent = formatClock(this.recordLimitSeconds);
+    this.recCounter.style.display = "inline-flex";
+    this.updateUIForRecording();
+    // El grabador centra el enfoque al arrancar; se respeta el del deslizador.
+    recorder.updatePanValue(parseFloat(this.panSlider.value) / 100);
+    this.startTick();
+  }
+
+  /**
+   * Indica si hay una grabación terminada que no se ha guardado ni descargado.
+   * @returns {boolean} true si se perdería al descartarla.
+   */
+  private hasUnsavedRecording(): boolean {
+    return !!this.currentRecording && !this.savedCurrentToLibrary && !this.downloadedCurrent;
+  }
+
+  /**
+   * Suelta la grabación mostrada y libera su memoria. La biblioteca usa su
+   * propia copia, así que lo guardado allí no se ve afectado.
+   */
+  private releaseCurrentRecording(): void {
+    if (this.currentRecording) URL.revokeObjectURL(this.currentRecording.url);
+    this.currentRecording = null;
+    this.savedCurrentToLibrary = false;
+    this.downloadedCurrent = false;
+  }
+
+  /**
+   * Pide confirmación antes de sustituir una grabación sin guardar.
+   */
+  private confirmDiscardAndRecord(): void {
+    this.modalBox.classList.remove("modal-wide");
+    this.modalBox.innerHTML = `
+      <h2>${ICONS.info} Tienes una grabación sin guardar</h2>
+      <p class="modal-sub">
+        Si empiezas otra, la anterior se perderá. Vuelve atrás para descargarla o
+        guardarla en la biblioteca.
+      </p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="keepRecordingBtn">Volver</button>
+        <button class="btn btn-primary" id="replaceRecordingBtn">Descartar y grabar</button>
+      </div>
+    `;
+    this.modalOverlay.style.display = "flex";
+
+    document.getElementById("keepRecordingBtn")!.addEventListener("click", () => this.closeModal());
+    document.getElementById("replaceRecordingBtn")!.addEventListener("click", () => {
+      this.closeModal();
+      this.releaseCurrentRecording();
+      void this.handleStartRecording();
+    });
   }
 
   /**
@@ -1130,16 +1244,25 @@ export class Dashboard {
   private handleRecordingStop(result: RecordingResult): void {
     this.isRecording = false;
     this.stopTick();
+    // Con la pestaña oculta el contador avanza a saltos: se recalcula al final.
+    this.elapsedSeconds = (Date.now() - this.recordStartTime) / 1000;
     this.currentRecording = result;
     this.currentDuration = this.elapsedSeconds;
     this.savedCurrentToLibrary = false;
+    this.downloadedCurrent = false;
 
     consumeSeconds(this.elapsedSeconds);
     this.updatePlanCard();
     this.showResult(result);
     this.lockControls(false);
 
-    if (this.limitReached) {
+    if (this.missingSources.length > 0) {
+      const names = this.missingSources.map((s) => (s === "mic" ? "el micrófono" : "la cámara"));
+      this.showAlertModal(
+        "Se grabó sin una de tus fuentes",
+        `No se pudo usar ${names.join(" ni ")}, así que el vídeo no lo incluye. Comprueba que esté conectado y que el navegador tenga permiso.`
+      );
+    } else if (this.limitReached) {
       this.openProModal(true);
     }
   }
@@ -1150,13 +1273,14 @@ export class Dashboard {
    */
   private handleRecordingError(error: Error): void {
     this.isRecording = false;
+    this.isStarting = false;
     this.stopTick();
     this.lockControls(false);
     this.resetUI();
 
     const message = error?.message || ERROR_MESSAGES.RECORDING_FAILED;
     // El usuario cancelando el diálogo de compartir no es un fallo real.
-    if (!/permis|denied|cancel/i.test(message)) {
+    if (message !== ERROR_MESSAGES.PERMISSION_DENIED) {
       this.showAlertModal("No se pudo grabar", message);
     }
   }
@@ -1228,16 +1352,7 @@ export class Dashboard {
    * Descarta la grabación actual.
    */
   private handleDiscard(): void {
-    // Solo se libera la memoria si no quedó guardada en la biblioteca.
-    if (this.currentRecording && !this.savedCurrentToLibrary) {
-      try {
-        URL.revokeObjectURL(this.currentRecording.url);
-      } catch {
-        // Silencioso.
-      }
-    }
-    this.currentRecording = null;
-    this.savedCurrentToLibrary = false;
+    this.releaseCurrentRecording();
     this.resetUI();
   }
 
@@ -1264,9 +1379,21 @@ export class Dashboard {
   }
 
   /**
+   * Prepara la interfaz mientras el usuario elige qué compartir.
+   */
+  private updateUIForStarting(): void {
+    this.resetUI();
+    this.startBtn.disabled = true;
+    (this.placeholderText as HTMLButtonElement).disabled = true;
+    this.statusBadge.textContent = "Elige qué compartir";
+  }
+
+  /**
    * Prepara la interfaz para el estado "grabando".
    */
   private updateUIForRecording(): void {
+    this.startBtn.disabled = false;
+    (this.placeholderText as HTMLButtonElement).disabled = false;
     this.placeholderText.style.display = "none";
     this.resultVideo.style.display = "none";
     this.previewVideo.style.display = "block";
@@ -1299,6 +1426,8 @@ export class Dashboard {
   private resetUI(): void {
     // El marcador es un botón con maquetación flex: "block" lo descuadraría.
     this.placeholderText.style.display = "flex";
+    this.startBtn.disabled = false;
+    (this.placeholderText as HTMLButtonElement).disabled = false;
     document.querySelector(".rec-dot")?.classList.remove("live");
     const limitLabel = document.getElementById("clipLimitLabel");
     if (limitLabel) limitLabel.textContent = "Duración";
@@ -1487,12 +1616,6 @@ export class Dashboard {
 
     document.getElementById("cancelDeleteBtn")!.addEventListener("click", () => this.closeModal());
     document.getElementById("confirmDeleteBtn")!.addEventListener("click", () => {
-      // Si el vídeo borrado es el que está en el reproductor principal, limpiarlo.
-      if (this.currentRecording?.url === item.url) {
-        this.currentRecording = null;
-        this.savedCurrentToLibrary = false;
-        this.resetUI();
-      }
       void library.remove(item.id);
       this.closeModal();
     });

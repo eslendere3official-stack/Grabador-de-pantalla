@@ -10,6 +10,7 @@ export {
   drawFrame,
   createCanvasStream,
   combineStreams,
+  checkCreatorSource,
 } from "./stream";
 export {
   isPro,
