@@ -106,10 +106,9 @@ export function isMobileDevice(): boolean {
     const ua = nav.userAgent ?? "";
     if (/Android|iPhone|iPad|iPod|IEMobile|Opera Mini|Tablet;|Silk/i.test(ua)) return true;
 
-    const touch = (nav.maxTouchPoints ?? 0) > 1;
-    if (/Macintosh/i.test(ua) && touch) return true;
+    if (/Macintosh/i.test(ua) && (nav.maxTouchPoints ?? 0) > 1) return true;
 
-    return touch && !isDisplayMediaSupported() && window.matchMedia("(pointer: coarse)").matches;
+    return !isDisplayMediaSupported() && window.matchMedia("(pointer: coarse)").matches;
   } catch {
     return false;
   }
