@@ -3,10 +3,6 @@
 > **Grabador de pantalla profesional con superpoderes**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.6.3-blue.svg)](https://www.typescriptlang.org/)
-[![Vite](https://img.shields.io/badge/Vite-5.4.10-purple.svg)](https://vitejs.dev/)
-[![ESLint](https://img.shields.io/badge/ESLint-9.15.0-4B32C3.svg)](https://eslint.org/)
-[![Prettier](https://img.shields.io/badge/Prettier-3.3.3-F7B93E.svg)](https://prettier.io/)
 
 ---
 
@@ -25,8 +21,10 @@
 - **🖥️ Vista Previa en Vivo**: Visualización en tiempo real de lo que se está grabando.
 - **🎞️ Reproductor Integrado**: Revisa el video antes de descargarlo.
 - **💾 Gestión de Archivos**: Descargar o descartar el video con nombre automático.
+- **🧑‍🏫 Modo creador (Pro)**: Tu cámara en círculo, narración con micrófono y cuenta atrás.
+- **📚 Biblioteca local**: Las grabaciones se guardan en el navegador; no se suben a ningún servidor.
 - **🔒 Bloqueo de Controles**: Evita cambios accidentales durante la grabación.
-- **📱 Diseño Responsive**: Adaptable a móviles y escritorio.
+- **📱 Diseño Responsive**: La biblioteca, el perfil y la ayuda funcionan en el móvil. Grabar requiere un ordenador: los navegadores móviles no permiten capturar la pantalla.
 
 ---
 
@@ -34,6 +32,7 @@
 
 ### Requisitos
 
+- **Node.js 22.12 o posterior** (solo para desarrollar).
 - **Navegador moderno**: Google Chrome, Microsoft Edge o Firefox (recomendado Chrome para mejor soporte de MP4).
 - **Permisos**: La aplicación requiere permiso para acceder a la pantalla y al audio del sistema.
 
@@ -54,7 +53,7 @@
    ```bash
    npm run dev
    ```
-   > La aplicación se abrirá automáticamente en `https://localhost:3000`.
+   > La aplicación se abrirá automáticamente en `http://localhost:5173`.
 
 4. **Build para producción**:
    ```bash
@@ -62,9 +61,21 @@
    ```
    > Los archivos generados estarán en la carpeta `dist/`.
 
-5. **Desplegar**:
-   - **GitHub Pages**: `npm run build` y sube la carpeta `dist/` a tu repositorio.
-   - **Vercel/Netlify**: Conecta tu repositorio y despliega automáticamente.
+### Activar los pagos
+
+El plan Pro se cobra con [Polar](https://polar.sh), que entrega a cada cliente una clave de licencia. Mientras no esté configurado, la app muestra Pro como «Muy pronto» y nadie puede activarlo.
+
+1. Crea una organización en Polar y completa la verificación para recibir pagos.
+2. En **Benefits**, crea un beneficio de tipo **License Keys** con un límite de activaciones (por ejemplo, 3 dispositivos).
+3. Crea el producto de suscripción mensual con ese beneficio y el mismo precio que `PRO.priceLabel`.
+4. Crea un **Checkout Link** para el producto.
+5. Copia el enlace y el identificador de la organización en `POLAR`, dentro de `src/config/constants.ts`. Los dos son públicos; no pongas nunca un token de acceso en este código.
+
+La licencia se comprueba desde el navegador, sin servidor propio. Es suficiente para la mayoría de usuarios, pero alguien con conocimientos técnicos puede saltársela.
+
+### Despliegue
+
+Cada push a `develop` o `main` pasa las comprobaciones de `.github/workflows/ci.yml` y, si todo está bien, **publica la web en GitHub Pages**. Fusionar un pull request en `develop` equivale a publicarlo.
 
 ---
 
@@ -72,55 +83,33 @@
 
 ```
 .
-├── public/                  # Archivos estáticos
-│   ├── index.html           # HTML principal
-│   └── favicon.svg          # Icono de la app
-├── src/                      # Código fuente
-│   ├── config/              # Configuración estática
-│   │   ├── constants.ts     # Constantes (resoluciones, FPS, etc.)
-│   │   └── defaults.ts      # Valores por defecto
-│   ├── core/                # Lógica principal
-│   │   ├── recorder.ts      # Grabador (MediaRecorder, Canvas)
-│   │   ├── stream.ts        # Manejo de streams
-│   │   └── index.ts         # Exportaciones
-│   ├── ui/                  # Interfaz de usuario
-│   │   ├── components/      # Componentes reutilizables
-│   │   │   ├── Button.ts    # Botón personalizado
-│   │   │   ├── Select.ts    # Select personalizado
-│   │   │   └── Toggle.ts    # Toggle (switch)
-│   │   ├── dashboard.ts     # Lógica del dashboard
-│   │   └── index.ts         # Exportaciones
-│   ├── utils/               # Funciones auxiliares
-│   │   ├── format.ts        # Formateo de fechas, tamaños
-│   │   ├── cleanup.ts       # Limpieza de recursos
-│   │   └── detect.ts        # Detección de APIs
-│   ├── types/               # Tipos TypeScript
-│   │   └── index.ts         # Definición de tipos
-│   ├── styles/              # Estilos
-│   │   └── main.css         # Estilos principales
-│   └── index.ts             # Punto de entrada
-├── tests/                   # Pruebas
-│   ├── unit/                # Tests unitarios
-│   └── e2e/                 # Tests E2E
-├── .eslintrc.json           # Configuración de ESLint
-├── .prettierrc              # Configuración de Prettier
-├── tsconfig.json            # Configuración de TypeScript
-├── vite.config.ts           # Configuración de Vite
-├── package.json             # Dependencias y scripts
-└── README.md                # Este archivo
+├── index.html            # Página principal
+├── public/               # Logo e icono
+└── src/
+    ├── index.ts          # Punto de entrada
+    ├── config/           # Constantes, plan, textos e iconos
+    ├── core/             # Grabador, streams, reloj de dibujo, biblioteca, uso y licencia
+    ├── ui/               # Dashboard y componentes
+    ├── utils/            # Formato, detección y limpieza
+    ├── types/            # Tipos TypeScript
+    └── styles/           # Estilos
 ```
+
+Las pruebas (`*.test.ts`) están junto al código que comprueban.
 
 ---
 
 ## 🛠️ Tecnologías Utilizadas
 
-| Tecnología       | Versión  | Uso                          |
-|------------------|----------|------------------------------|
-| TypeScript       | 5.6.3    | Lenguaje principal           |
-| Vite             | 5.4.10   | Bundler y servidor de desarrollo |
-| ESLint           | 9.15.0   | Linting                      |
-| Prettier         | 3.3.3    | Formateo de código           |
-| Vitest           | 2.1.3    | Testing                      |
+| Tecnología | Uso                              |
+|------------|----------------------------------|
+| TypeScript | Lenguaje principal               |
+| Vite       | Bundler y servidor de desarrollo |
+| Vitest     | Pruebas                          |
+| ESLint     | Linting                          |
+| Prettier   | Formateo de código               |
+
+Las versiones exactas están en `package.json`.
 
 ### APIs del Navegador
 
@@ -131,44 +120,16 @@
 
 ---
 
-## 🎨 Diseño y UX
-
-### Paleta de Colores
-
-| Color          | Hex       | Uso                          |
-|----------------|-----------|------------------------------|
-| Fondo oscuro   | `#0f172a` | Fondo principal              |
-| Tarjeta        | `rgba(30, 41, 59, 0.7)` | Paneles con Glassmorphism |
-| Acento         | `#6366f1` | Botones principales         |
-| Peligro        | `#ef4444` | Botones de error/stop        |
-| Texto principal| `#f1f5f9` | Texto principal              |
-| Texto secundario| `#94a3b8` | Texto muted                  |
-
-### Tipografía
-
-- **Fuente**: [Inter](https://fonts.google.com/specimen/Inter) (Google Fonts).
-- **Estilo**: Moderno, limpio y legible.
-
-### Diseño Responsive
-
-- **Escritorio**: Layout horizontal (2 paneles).
-- **Móvil**: Layout vertical (1 columna).
-
----
-
 ## 🧪 Testing
 
-### Ejecutar pruebas
-
 ```bash
-npm test
+npm test -- --run      # Pruebas (con el navegador simulado)
+npm run typecheck      # Tipos
+npm run lint           # ESLint
+npm run format:check   # Prettier
 ```
 
-### Tipos de pruebas
-
-1. **Unit Tests**: Funciones puras (ej: `detectBestFormat`, `generateFilename`).
-2. **Integration Tests**: Flujo de grabación completo.
-3. **E2E Tests**: Simulación de interacción del usuario (con Playwright o Cypress).
+Las pruebas no graban vídeo real. Antes de publicar cambios en el grabador, haz una grabación en Chrome **cambiando a otra pestaña** y comprueba que el vídeo no se congela.
 
 ---
 
@@ -213,12 +174,14 @@ Si encuentras un error o tienes una sugerencia, abre un **Issue** en el reposito
 - [x] Inclusión de audio del sistema.
 - [x] Vista previa en vivo.
 - [x] Reproductor integrado.
+- [x] Cámara web y micrófono sobre la grabación.
+- [x] Biblioteca de grabaciones.
 - [ ] **Shortcuts de teclado** (Ctrl+Shift+R para grabar).
 - [ ] **Modo "Sin interfaz"** (ocultar controles durante grabación).
 - [ ] **Exportación a Google Drive/Dropbox**.
 - [ ] **Subtítulos automáticos** (usando Web Speech API).
 - [ ] **Filtros de video** (brillo, contraste, etc.).
-- [ ] **Grabación de cámara web + pantalla** (picture-in-picture).
+
 
 ---
 
@@ -231,4 +194,4 @@ Si encuentras un error o tienes una sugerencia, abre un **Issue** en el reposito
 ---
 
 > **Hecho con ❤️ y TypeScript**
-> © 2024 [eslendere3official-stack](https://github.com/eslendere3official-stack)
+> © 2024-2026 [eslendere3official-stack](https://github.com/eslendere3official-stack)

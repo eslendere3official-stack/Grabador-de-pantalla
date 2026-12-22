@@ -8,7 +8,13 @@ import {
   WEBCAM_SIZES,
   WEBCAM_MARGIN_RATIO,
 } from "@/config/constants";
-import type { RecordingConfig, CanvasDimensions, WebcamPosition, WebcamSize } from "@/types";
+import type {
+  RecordingConfig,
+  CanvasDimensions,
+  WebcamPosition,
+  WebcamSize,
+  CreatorSource,
+} from "@/types";
 
 /**
  * Calcula las dimensiones del canvas basado en la configuración.
@@ -267,6 +273,20 @@ export async function getMicStream(): Promise<MediaStream> {
     }
     throw new Error("No se pudo acceder al micrófono.");
   }
+}
+
+/**
+ * Pide permiso para la cámara o el micrófono y los suelta enseguida.
+ *
+ * Sirve para resolver el permiso al configurar la grabación: si se pidiera al
+ * empezar, el aviso del navegador podría quedar oculto tras la pestaña grabada.
+ *
+ * @param {CreatorSource} source - Fuente a comprobar.
+ * @throws {Error} Si no está disponible o se deniega el permiso.
+ */
+export async function checkCreatorSource(source: CreatorSource): Promise<void> {
+  const stream = source === "mic" ? await getMicStream() : await getWebcamStream();
+  stream.getTracks().forEach((track) => track.stop());
 }
 
 /**

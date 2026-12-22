@@ -65,7 +65,10 @@ export interface CanvasDimensions {
 }
 
 // Eventos del grabador
-export type RecorderEvent = "start" | "stop" | "pause" | "resume" | "error";
+export type RecorderEvent = "start" | "stop" | "pause" | "resume" | "error" | "warning";
+
+// Fuente del modo creador que no se pudo activar (dato del evento "warning")
+export type CreatorSource = "webcam" | "mic";
 
 // Callback para eventos
 export type RecorderEventCallback = (event: RecorderEvent, data?: unknown) => void;

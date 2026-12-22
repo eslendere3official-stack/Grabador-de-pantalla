@@ -6,17 +6,20 @@
 import {
   recorder,
   isPro,
-  setPro,
   getRemainingSeconds,
   getDailyLimitSeconds,
   getRecordingLimitSeconds,
   consumeSeconds,
   canRecord,
   library,
-  otpService,
-  getOtpChannel,
+  isCheckoutReady,
+  activateLicense,
+  refreshLicense,
+  deactivateLicense,
+  clearLegacyData,
   estimateStorage,
   requestPersistentStorage,
+  checkCreatorSource,
 } from "@/core";
 import {
   DEFAULT_CONFIG,
@@ -36,7 +39,7 @@ import {
   FAQ_ITEMS,
   FAQ_CATEGORIES,
   PRO,
-  OTP_LENGTH,
+  POLAR,
   STORAGE_KEYS,
   ICONS,
 } from "@/config/constants";
@@ -47,10 +50,15 @@ import {
   canCaptureScreen,
 } from "@/utils/detect";
 import { formatTime, formatFileSize } from "@/utils/format";
-import { validateEmail } from "@/utils/email";
 import { Select, type SelectOption } from "./components/Select";
 import { Toggle } from "./components/Toggle";
-import type { RecordingConfig, RecordingResult, WebcamPosition, WebcamSize } from "@/types";
+import type {
+  RecordingConfig,
+  RecordingResult,
+  WebcamPosition,
+  WebcamSize,
+  CreatorSource,
+} from "@/types";
 import type { LibraryItem } from "@/core";
 
 /** Ajustes que pueden estar reservados al plan Pro. */
@@ -152,7 +160,12 @@ export class Dashboard {
   private currentRecording: RecordingResult | null = null;
   private currentDuration = 0;
   private savedCurrentToLibrary = false;
+  private downloadedCurrent = false;
   private isRecording = false;
+  /** true desde que se pulsa grabar hasta que empieza la captura o se cancela. */
+  private isStarting = false;
+  /** Fuentes del modo creador que fallaron en la grabación en curso. */
+  private missingSources: CreatorSource[] = [];
   private tickInterval: number | null = null;
   private recordStartTime = 0;
   private recordLimitSeconds = Infinity;
@@ -181,6 +194,7 @@ export class Dashboard {
     this.applyCaptureAvailability();
     this.ensureMemberSince();
     this.updateUserChip();
+    void this.checkLicense();
   }
 
   /**
@@ -462,12 +476,15 @@ export class Dashboard {
   }
 
   /**
-   * Reconstruye las opciones tras activar Pro (quita los candados).
+   * Reconstruye las opciones al cambiar de plan (pone o quita los candados).
    */
   private refreshProGating(): void {
-    const resolution = this.resolutionSelect.getValue();
-    const framerate = this.framerateSelect.getValue();
-    const bitrate = this.qualitySelect.getValue();
+    // Al perder Pro, los valores reservados vuelven a los del plan gratuito.
+    const allowed = (setting: GatedSetting, value: string): string =>
+      !isPro() && this.isProOnly(setting, value) ? FREE_DEFAULTS[setting] : value;
+    const resolution = allowed("resolution", this.resolutionSelect.getValue());
+    const framerate = allowed("framerate", this.framerateSelect.getValue());
+    const bitrate = allowed("bitrate", this.qualitySelect.getValue());
 
     this.resolutionSelect.setOptions(this.buildGatedOptions("resolution"));
     this.framerateSelect.setOptions(this.buildGatedOptions("framerate"));
@@ -581,7 +598,10 @@ export class Dashboard {
       label: `<span class="label-icon">${ICONS.record}</span>Mi cámara en círculo`,
       labelAsHtml: true,
       checked: DEFAULT_CONFIG.webcam,
-      onChange: () => this.updateCreatorOptions(),
+      onChange: (checked) => {
+        this.updateCreatorOptions();
+        if (checked) void this.verifyCreatorSource("webcam", this.webcamToggle);
+      },
     });
 
     this.webcamPositionSelect = new Select({
@@ -603,6 +623,9 @@ export class Dashboard {
       label: `<span class="label-icon">${ICONS.volume}</span>Narrar con mi micrófono`,
       labelAsHtml: true,
       checked: DEFAULT_CONFIG.includeMic,
+      onChange: (checked) => {
+        if (checked) void this.verifyCreatorSource("mic", this.micToggle);
+      },
     });
 
     this.countdownToggle = new Toggle({
@@ -641,6 +664,25 @@ export class Dashboard {
       return;
     }
     this.updateCreatorOptions();
+  }
+
+  /**
+   * Comprueba el permiso de la cámara o el micrófono al activarlos.
+   * Si no se puede usar, apaga el interruptor y explica el motivo.
+   * @param {CreatorSource} source - Fuente activada.
+   * @param {Toggle} toggle - Interruptor correspondiente.
+   */
+  private async verifyCreatorSource(source: CreatorSource, toggle: Toggle): Promise<void> {
+    try {
+      await checkCreatorSource(source);
+    } catch (error) {
+      toggle.setChecked(false);
+      this.updateCreatorOptions();
+      this.showAlertModal(
+        source === "mic" ? "Micrófono no disponible" : "Cámara no disponible",
+        `${(error as Error).message} Revisa el permiso en el icono que hay junto a la dirección de la página y vuelve a activarlo.`
+      );
+    }
   }
 
   /**
@@ -818,6 +860,14 @@ export class Dashboard {
     this.stopBtn.addEventListener("click", () => void this.handleStopRecording());
     this.discardBtn.addEventListener("click", () => this.handleDiscard());
     this.saveLibraryBtn.addEventListener("click", () => void this.handleSaveToLibrary());
+    this.downloadLink.addEventListener("click", () => {
+      this.downloadedCurrent = true;
+    });
+
+    // Cerrar la página a mitad de una grabación, o sin guardarla, la perdería.
+    window.addEventListener("beforeunload", (e) => {
+      if (this.isRecording || this.hasUnsavedRecording()) e.preventDefault();
+    });
     this.upgradeBtn.addEventListener("click", () => this.openProModal());
     this.fullscreenBtn.addEventListener("click", () => this.toggleFullscreen());
 
@@ -842,7 +892,10 @@ export class Dashboard {
     recorder.subscribe((event, data) => {
       switch (event) {
         case "start":
-          this.isRecording = true;
+          this.handleRecordingStart();
+          break;
+        case "warning":
+          this.missingSources.push(data as CreatorSource);
           break;
         case "stop":
           this.handleRecordingStop(data as RecordingResult);
@@ -964,20 +1017,11 @@ export class Dashboard {
   }
 
   /**
-   * Muestra el correo verificado (si existe) en el chip de usuario.
+   * Muestra un nombre coherente con el plan en el chip de usuario.
    */
   private updateUserChip(): void {
-    const email = this.readStorage(STORAGE_KEYS.USER_EMAIL);
     const nameEl = document.getElementById("userName");
-    if (!nameEl) return;
-
-    // "Invitado" junto a "Plan Pro" era contradictorio: si la cuenta es Pro se
-    // muestra el correo o, en su defecto, un nombre coherente con el plan.
-    if (email) {
-      nameEl.textContent = email.split("@")[0];
-    } else {
-      nameEl.textContent = isPro() ? "Cuenta Pro" : "Invitado";
-    }
+    if (nameEl) nameEl.textContent = isPro() ? "Cuenta Pro" : "Invitado";
   }
 
   /**
@@ -995,16 +1039,25 @@ export class Dashboard {
    * Inicia la grabación aplicando el límite del plan.
    */
   private async handleStartRecording(): Promise<void> {
-    if (this.isRecording) return;
+    if (this.isRecording || this.isStarting) return;
 
     if (!canRecord()) {
       this.openProModal(true);
       return;
     }
 
+    // Grabar de nuevo sustituye el resultado anterior: no perderlo sin avisar.
+    if (this.hasUnsavedRecording()) {
+      this.confirmDiscardAndRecord();
+      return;
+    }
+
     try {
+      this.isStarting = true;
+      this.missingSources = [];
+      this.releaseCurrentRecording();
       this.lockControls(true);
-      this.updateUIForRecording();
+      this.updateUIForStarting();
 
       const creatorOn = this.creatorToggle.getChecked() && isPro();
 
@@ -1028,22 +1081,79 @@ export class Dashboard {
         await this.runCountdown();
       }
 
-      this.isRecording = true;
-      this.remainingAtStart = getRemainingSeconds();
-      this.recordLimitSeconds = getRecordingLimitSeconds();
-      this.limitReached = false;
-      this.elapsedSeconds = 0;
-      this.recordStartTime = Date.now();
-      this.recLimitEl.textContent = formatClock(this.recordLimitSeconds);
-      this.recCounter.style.display = "inline-flex";
-      this.startTick();
-
-      this.currentRecording = await recorder.startRecording(config, this.previewVideo);
+      // El resultado llega por el evento "stop"; los fallos, por "error".
+      await recorder.startRecording(config, this.previewVideo);
     } catch (error) {
       console.error("Error al iniciar grabación:", error);
-      this.stopTick();
       this.handleRecordingError(error as Error);
     }
+  }
+
+  /**
+   * La captura ha empezado de verdad: arranca el contador y el límite del plan.
+   *
+   * No se hace antes porque elegir qué compartir y conceder permisos puede
+   * llevar un rato, y ese tiempo no debe gastar el crédito gratuito.
+   */
+  private handleRecordingStart(): void {
+    this.isStarting = false;
+    this.isRecording = true;
+    this.remainingAtStart = getRemainingSeconds();
+    this.recordLimitSeconds = getRecordingLimitSeconds();
+    this.limitReached = false;
+    this.elapsedSeconds = 0;
+    this.recordStartTime = Date.now();
+    this.recLimitEl.textContent = formatClock(this.recordLimitSeconds);
+    this.recCounter.style.display = "inline-flex";
+    this.updateUIForRecording();
+    // El grabador centra el enfoque al arrancar; se respeta el del deslizador.
+    recorder.updatePanValue(parseFloat(this.panSlider.value) / 100);
+    this.startTick();
+  }
+
+  /**
+   * Indica si hay una grabación terminada que no se ha guardado ni descargado.
+   * @returns {boolean} true si se perdería al descartarla.
+   */
+  private hasUnsavedRecording(): boolean {
+    return !!this.currentRecording && !this.savedCurrentToLibrary && !this.downloadedCurrent;
+  }
+
+  /**
+   * Suelta la grabación mostrada y libera su memoria. La biblioteca usa su
+   * propia copia, así que lo guardado allí no se ve afectado.
+   */
+  private releaseCurrentRecording(): void {
+    if (this.currentRecording) URL.revokeObjectURL(this.currentRecording.url);
+    this.currentRecording = null;
+    this.savedCurrentToLibrary = false;
+    this.downloadedCurrent = false;
+  }
+
+  /**
+   * Pide confirmación antes de sustituir una grabación sin guardar.
+   */
+  private confirmDiscardAndRecord(): void {
+    this.modalBox.classList.remove("modal-wide");
+    this.modalBox.innerHTML = `
+      <h2>${ICONS.info} Tienes una grabación sin guardar</h2>
+      <p class="modal-sub">
+        Si empiezas otra, la anterior se perderá. Vuelve atrás para descargarla o
+        guardarla en la biblioteca.
+      </p>
+      <div class="modal-actions">
+        <button class="btn btn-secondary" id="keepRecordingBtn">Volver</button>
+        <button class="btn btn-primary" id="replaceRecordingBtn">Descartar y grabar</button>
+      </div>
+    `;
+    this.modalOverlay.style.display = "flex";
+
+    document.getElementById("keepRecordingBtn")!.addEventListener("click", () => this.closeModal());
+    document.getElementById("replaceRecordingBtn")!.addEventListener("click", () => {
+      this.closeModal();
+      this.releaseCurrentRecording();
+      void this.handleStartRecording();
+    });
   }
 
   /**
@@ -1130,16 +1240,25 @@ export class Dashboard {
   private handleRecordingStop(result: RecordingResult): void {
     this.isRecording = false;
     this.stopTick();
+    // Con la pestaña oculta el contador avanza a saltos: se recalcula al final.
+    this.elapsedSeconds = (Date.now() - this.recordStartTime) / 1000;
     this.currentRecording = result;
     this.currentDuration = this.elapsedSeconds;
     this.savedCurrentToLibrary = false;
+    this.downloadedCurrent = false;
 
     consumeSeconds(this.elapsedSeconds);
     this.updatePlanCard();
     this.showResult(result);
     this.lockControls(false);
 
-    if (this.limitReached) {
+    if (this.missingSources.length > 0) {
+      const names = this.missingSources.map((s) => (s === "mic" ? "el micrófono" : "la cámara"));
+      this.showAlertModal(
+        "Se grabó sin una de tus fuentes",
+        `No se pudo usar ${names.join(" ni ")}, así que el vídeo no lo incluye. Comprueba que esté conectado y que el navegador tenga permiso.`
+      );
+    } else if (this.limitReached) {
       this.openProModal(true);
     }
   }
@@ -1150,13 +1269,14 @@ export class Dashboard {
    */
   private handleRecordingError(error: Error): void {
     this.isRecording = false;
+    this.isStarting = false;
     this.stopTick();
     this.lockControls(false);
     this.resetUI();
 
     const message = error?.message || ERROR_MESSAGES.RECORDING_FAILED;
     // El usuario cancelando el diálogo de compartir no es un fallo real.
-    if (!/permis|denied|cancel/i.test(message)) {
+    if (message !== ERROR_MESSAGES.PERMISSION_DENIED) {
       this.showAlertModal("No se pudo grabar", message);
     }
   }
@@ -1228,16 +1348,7 @@ export class Dashboard {
    * Descarta la grabación actual.
    */
   private handleDiscard(): void {
-    // Solo se libera la memoria si no quedó guardada en la biblioteca.
-    if (this.currentRecording && !this.savedCurrentToLibrary) {
-      try {
-        URL.revokeObjectURL(this.currentRecording.url);
-      } catch {
-        // Silencioso.
-      }
-    }
-    this.currentRecording = null;
-    this.savedCurrentToLibrary = false;
+    this.releaseCurrentRecording();
     this.resetUI();
   }
 
@@ -1264,9 +1375,21 @@ export class Dashboard {
   }
 
   /**
+   * Prepara la interfaz mientras el usuario elige qué compartir.
+   */
+  private updateUIForStarting(): void {
+    this.resetUI();
+    this.startBtn.disabled = true;
+    (this.placeholderText as HTMLButtonElement).disabled = true;
+    this.statusBadge.textContent = "Elige qué compartir";
+  }
+
+  /**
    * Prepara la interfaz para el estado "grabando".
    */
   private updateUIForRecording(): void {
+    this.startBtn.disabled = false;
+    (this.placeholderText as HTMLButtonElement).disabled = false;
     this.placeholderText.style.display = "none";
     this.resultVideo.style.display = "none";
     this.previewVideo.style.display = "block";
@@ -1299,6 +1422,8 @@ export class Dashboard {
   private resetUI(): void {
     // El marcador es un botón con maquetación flex: "block" lo descuadraría.
     this.placeholderText.style.display = "flex";
+    this.startBtn.disabled = false;
+    (this.placeholderText as HTMLButtonElement).disabled = false;
     document.querySelector(".rec-dot")?.classList.remove("live");
     const limitLabel = document.getElementById("clipLimitLabel");
     if (limitLabel) limitLabel.textContent = "Duración";
@@ -1487,12 +1612,6 @@ export class Dashboard {
 
     document.getElementById("cancelDeleteBtn")!.addEventListener("click", () => this.closeModal());
     document.getElementById("confirmDeleteBtn")!.addEventListener("click", () => {
-      // Si el vídeo borrado es el que está en el reproductor principal, limpiarlo.
-      if (this.currentRecording?.url === item.url) {
-        this.currentRecording = null;
-        this.savedCurrentToLibrary = false;
-        this.resetUI();
-      }
       void library.remove(item.id);
       this.closeModal();
     });
@@ -1581,22 +1700,20 @@ export class Dashboard {
    */
   private renderProfile(): void {
     const pro = isPro();
-    const email = this.readStorage(STORAGE_KEYS.USER_EMAIL);
     const items = library.getAll();
     const totalSeconds = items.reduce((sum, item) => sum + item.durationSeconds, 0);
 
     // Cabecera
     const hero = document.getElementById("profileHero")!;
-    const initial = email ? email.trim().charAt(0).toUpperCase() : "";
     hero.innerHTML = `
-      <div class="profile-avatar">${initial || ICONS.user}</div>
+      <div class="profile-avatar">${pro ? ICONS.crown : ICONS.user}</div>
       <div class="profile-info">
-        <div class="profile-name">${email ? escapeHtml(email) : "Invitado"}</div>
+        <div class="profile-name">${pro ? "Cuenta Pro" : "Invitado"}</div>
         <div class="profile-sub">
           ${
-            email
-              ? "Cuenta verificada por correo en este navegador."
-              : "Aún no has verificado ningún correo. Puedes usar la app sin cuenta."
+            pro
+              ? "Licencia activada en este navegador."
+              : "Puedes usar la app sin crear una cuenta."
           }
         </div>
         <span class="profile-tag ${pro ? "pro" : ""}">
@@ -1610,7 +1727,7 @@ export class Dashboard {
     if (pro) {
       const logout = document.createElement("button");
       logout.className = "btn btn-secondary";
-      logout.innerHTML = `${ICONS.logout} Cerrar sesión Pro`;
+      logout.innerHTML = `${ICONS.logout} Quitar Pro de este navegador`;
       logout.addEventListener("click", () => this.confirmLogoutPro());
       actions.appendChild(logout);
     } else {
@@ -1666,45 +1783,81 @@ export class Dashboard {
     dataCard.innerHTML = `
       <h3 class="card-title">Mis datos</h3>
       <div class="data-list">
-        <div class="data-row"><span class="data-label">Correo verificado</span><span class="data-value">${email ? escapeHtml(email) : "Ninguno"}</span></div>
         <div class="data-row"><span class="data-label">Usas SCREENREC desde</span><span class="data-value">${this.formatDate(this.readStorage(STORAGE_KEYS.MEMBER_SINCE))}</span></div>
         <div class="data-row"><span class="data-label">Dónde se guarda todo</span><span class="data-value">Solo en este navegador</span></div>
         <div class="data-row"><span class="data-label">Grabaciones en servidores</span><span class="data-value">Ninguna</span></div>
       </div>
       <p class="plan-note" style="margin-top:12px">
-        Tus vídeos y tus datos no salen de este dispositivo. Si cambias de navegador o
-        borras los datos de navegación, tendrás que verificar tu correo de nuevo.
+        Tus vídeos no salen de este dispositivo. Si activas Pro, la clave de licencia se
+        comprueba con Polar, la plataforma de pago. Si cambias de navegador o borras los
+        datos de navegación, tendrás que introducirla de nuevo.
       </p>
     `;
   }
 
   /**
-   * Pide confirmación antes de cerrar la sesión Pro.
+   * Pide confirmación antes de quitar Pro de este navegador.
    */
   private confirmLogoutPro(): void {
     this.modalBox.classList.remove("modal-wide");
     this.modalBox.innerHTML = `
-      <h2>${ICONS.logout} Cerrar sesión Pro</h2>
+      <h2>${ICONS.logout} Quitar Pro de este navegador</h2>
       <p class="modal-sub">
-        Volverás al plan gratuito en este navegador (3 minutos por grabación y 1080p).
-        Tus grabaciones guardadas <strong>no se borran</strong>. Podrás reactivar Pro
-        verificando otra vez tu correo.
+        Volverás al plan gratuito aquí (3 minutos por grabación y 1080p) y podrás usar tu
+        clave en otro dispositivo. Tus grabaciones guardadas <strong>no se borran</strong>.
+        Esto <strong>no cancela la suscripción</strong>: eso se hace en tu portal de Polar.
       </p>
+      <div class="modal-error" id="logoutError"></div>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="cancelLogoutBtn">Cancelar</button>
-        <button class="btn btn-primary" id="confirmLogoutBtn">Cerrar sesión</button>
+        <button class="btn btn-primary" id="confirmLogoutBtn">Quitar Pro</button>
       </div>
     `;
     this.modalOverlay.style.display = "flex";
 
+    const confirmBtn = document.getElementById("confirmLogoutBtn") as HTMLButtonElement;
+    const errorEl = document.getElementById("logoutError")!;
     document.getElementById("cancelLogoutBtn")!.addEventListener("click", () => this.closeModal());
-    document.getElementById("confirmLogoutBtn")!.addEventListener("click", () => {
-      setPro(false);
-      this.refreshProGating();
-      this.updatePlanCard();
-      this.renderProfile();
+    confirmBtn.addEventListener("click", async () => {
+      confirmBtn.disabled = true;
+      if (!(await deactivateLicense())) {
+        confirmBtn.disabled = false;
+        errorEl.textContent = "No se pudo conectar con Polar. Inténtalo de nuevo.";
+        return;
+      }
+      this.refreshPlanUI();
       this.closeModal();
     });
+  }
+
+  /**
+   * Actualiza toda la interfaz cuando cambia el plan.
+   */
+  private refreshPlanUI(): void {
+    const pro = isPro();
+    this.refreshProGating();
+    this.updateQualityPill();
+    this.updatePlanCard();
+    this.updateUserChip();
+
+    const badge = document.getElementById("creatorProBadge");
+    if (badge) badge.style.display = pro ? "none" : "inline-flex";
+    if (!pro) this.creatorToggle.setChecked(false);
+    // Ofrecer Pro a quien acaba de activarlo no tiene sentido.
+    const banner = document.getElementById("heroBanner");
+    if (banner && pro) banner.style.display = "none";
+    this.updateCreatorOptions();
+
+    if (this.currentView === "profile") this.renderProfile();
+    if (this.currentView === "settings") this.renderSettings();
+  }
+
+  /**
+   * Comprueba en segundo plano que la licencia sigue vigente.
+   */
+  private async checkLicense(): Promise<void> {
+    // A mitad de una grabación no se cambia el plan: se revisará al volver.
+    if ((await refreshLicense()) && !this.isRecording && !this.isStarting) this.refreshPlanUI();
   }
 
   // ============================================
@@ -1782,13 +1935,8 @@ export class Dashboard {
     if (pro) {
       const disable = document.createElement("button");
       disable.className = "btn btn-secondary";
-      disable.textContent = "Cerrar sesión Pro en este equipo";
-      disable.addEventListener("click", () => {
-        setPro(false);
-        this.refreshProGating();
-        this.updatePlanCard();
-        this.renderSettings();
-      });
+      disable.textContent = "Quitar Pro de este navegador";
+      disable.addEventListener("click", () => this.confirmLogoutPro());
       actions.appendChild(disable);
     } else {
       const upgrade = document.createElement("button");
@@ -1838,7 +1986,7 @@ export class Dashboard {
   }
 
   // ============================================
-  // Pro y verificación OTP
+  // Pro: compra y activación
   // ============================================
 
   /**
@@ -1853,7 +2001,7 @@ export class Dashboard {
   ): void {
     this.modalBox.classList.remove("modal-wide");
     const features = PRO.features.map((f) => `<li>${f}</li>`).join("");
-    const hasCheckout = PRO.checkoutUrl && PRO.checkoutUrl !== "#";
+    const canBuy = isCheckoutReady();
 
     const settingNames: Record<GatedSetting, string> = {
       resolution: "esa resolución",
@@ -1875,174 +2023,97 @@ export class Dashboard {
     this.modalBox.innerHTML = `
       <h2>${ICONS.sparkles} SCREENREC Pro</h2>
       <p class="modal-sub">${subtitle}</p>
-      <div class="modal-price">${PRO.priceLabel}</div>
+      <div class="modal-price">${canBuy ? PRO.priceLabel : "Muy pronto"}</div>
       <ul class="modal-features">${features}</ul>
-      <div class="modal-actions">
-        ${hasCheckout ? '<button class="btn btn-secondary" id="modalCheckoutBtn">Suscribirme</button>' : ""}
-        <button class="btn btn-pro" id="modalVerifyBtn">${ICONS.lock} Verificar por correo</button>
-      </div>
-      <button class="modal-close" id="modalCloseBtn">Ahora no</button>
+      ${
+        canBuy
+          ? `<div class="modal-actions">
+        <button class="btn btn-secondary" id="modalLicenseBtn">${ICONS.lock} Ya tengo una clave</button>
+        <button class="btn btn-pro" id="modalCheckoutBtn">Suscribirme</button>
+      </div>`
+          : ""
+      }
+      <button class="modal-close" id="modalCloseBtn">${canBuy ? "Ahora no" : "Cerrar"}</button>
     `;
 
     this.modalOverlay.style.display = "flex";
 
     document.getElementById("modalCloseBtn")!.addEventListener("click", () => this.closeModal());
-    document.getElementById("modalVerifyBtn")!.addEventListener("click", () => {
-      this.openEmailModal();
+    document.getElementById("modalLicenseBtn")?.addEventListener("click", () => {
+      this.openLicenseModal();
     });
     document.getElementById("modalCheckoutBtn")?.addEventListener("click", () => {
-      window.open(PRO.checkoutUrl, "_blank", "noopener");
+      window.open(POLAR.checkoutUrl, "_blank", "noopener");
+      // Al volver de pagar, el campo para pegar la clave ya está a la vista.
+      this.openLicenseModal();
     });
   }
 
   /**
-   * Paso 1 del OTP: pedir el correo.
+   * Pide la clave de licencia y activa Pro.
    */
-  private openEmailModal(): void {
-    const channel = getOtpChannel();
-    const isSelfService = channel === "visitor";
-
-    const intro = isSelfService
-      ? `Te enviaremos un código de ${OTP_LENGTH} dígitos para activar Pro.`
-      : "Déjanos tu correo y activaremos tu acceso Pro lo antes posible.";
-
+  private openLicenseModal(): void {
     this.modalBox.innerHTML = `
-      <h2>${ICONS.mail} ${isSelfService ? "Verifica tu correo" : "Solicita acceso Pro"}</h2>
+      <h2>${ICONS.lock} Activa Pro</h2>
       <p class="modal-sub">
-        ${intro}
-        Solo aceptamos proveedores conocidos (Gmail, Outlook, Yahoo, iCloud o Proton).
+        Pega la clave de licencia que te dio Polar al completar la compra. También está en
+        tu portal de cliente, al que entras desde el correo de confirmación.
       </p>
-      <input type="email" class="modal-input" id="otpEmail" placeholder="tucorreo@gmail.com" autocomplete="email" />
-      <div class="modal-error" id="otpEmailError"></div>
+      <input type="text" class="modal-input" id="licenseKey" placeholder="Clave de licencia" aria-label="Clave de licencia" autocomplete="off" spellcheck="false" />
+      <div class="modal-error" id="licenseError" role="alert"></div>
       <div class="modal-actions">
-        <button class="btn btn-secondary" id="otpCancelBtn">Cancelar</button>
-        <button class="btn btn-primary" id="otpSendBtn">${isSelfService ? "Enviar código" : "Enviar solicitud"}</button>
+        <button class="btn btn-secondary" id="licenseCancelBtn">Cancelar</button>
+        <button class="btn btn-primary" id="licenseActivateBtn">Activar Pro</button>
       </div>
     `;
 
-    const input = document.getElementById("otpEmail") as HTMLInputElement;
-    const errorEl = document.getElementById("otpEmailError")!;
-    const sendBtn = document.getElementById("otpSendBtn") as HTMLButtonElement;
+    const input = document.getElementById("licenseKey") as HTMLInputElement;
+    const errorEl = document.getElementById("licenseError")!;
+    const activateBtn = document.getElementById("licenseActivateBtn") as HTMLButtonElement;
     input.focus();
 
-    const send = async (): Promise<void> => {
-      const validation = validateEmail(input.value);
-      if (!validation.valid) {
-        errorEl.textContent = validation.reason || "Correo no válido.";
-        return;
-      }
-
-      if (channel === "none") {
-        errorEl.textContent = "La verificación aún no está configurada.";
+    const activate = async (): Promise<void> => {
+      // Cada activación ocupa una plaza: evitar que un doble Intro gaste dos.
+      if (activateBtn.disabled) return;
+      if (!input.value.trim()) {
+        errorEl.textContent = "Introduce tu clave de licencia.";
         return;
       }
 
       errorEl.textContent = "";
-      sendBtn.disabled = true;
-      sendBtn.textContent = "Enviando...";
+      activateBtn.disabled = true;
+      activateBtn.textContent = "Activando...";
+      const result = await activateLicense(input.value);
 
-      const email = input.value.trim().toLowerCase();
-      const result = await otpService.createChallenge(email);
-
-      if (!result.sent) {
-        sendBtn.disabled = false;
-        sendBtn.textContent = isSelfService ? "Enviar código" : "Enviar solicitud";
-        errorEl.textContent = "No se pudo enviar. Revisa tu conexión e inténtalo de nuevo.";
-        return;
-      }
-
-      if (result.channel === "visitor") {
-        this.openCodeModal(email);
-      } else {
-        this.showRequestSent(email);
-      }
-    };
-
-    document.getElementById("otpCancelBtn")!.addEventListener("click", () => this.closeModal());
-    sendBtn.addEventListener("click", () => void send());
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") void send();
-    });
-  }
-
-  /**
-   * Paso 2 del OTP: introducir el código recibido.
-   * @param {string} email - Correo al que se envió el código.
-   */
-  private openCodeModal(email: string): void {
-    this.modalBox.innerHTML = `
-      <h2>${ICONS.lock} Introduce el código</h2>
-      <p class="modal-sub">Hemos enviado un código de ${OTP_LENGTH} dígitos a <strong>${escapeHtml(email)}</strong>. Revisa también la carpeta de spam.</p>
-      <input type="text" class="modal-input otp-input" id="otpCode" inputmode="numeric" maxlength="${OTP_LENGTH}" placeholder="000000" autocomplete="one-time-code" />
-      <div class="modal-error" id="otpCodeError"></div>
-      <div class="modal-actions">
-        <button class="btn btn-secondary" id="otpBackBtn">Volver</button>
-        <button class="btn btn-primary" id="otpVerifyBtn">Activar Pro</button>
-      </div>
-    `;
-
-    const input = document.getElementById("otpCode") as HTMLInputElement;
-    const errorEl = document.getElementById("otpCodeError")!;
-    input.focus();
-
-    input.addEventListener("input", () => {
-      input.value = input.value.replace(/\D/g, "").slice(0, OTP_LENGTH);
-    });
-
-    const verify = (): void => {
-      const result = otpService.verify(input.value);
       if (result.ok) {
-        setPro(true);
-        // Se guarda el correo verificado para mostrarlo en el perfil.
-        this.writeStorage(STORAGE_KEYS.USER_EMAIL, email);
         this.writeStorage(STORAGE_KEYS.PRO_SINCE, new Date().toISOString());
-        this.refreshProGating();
-        this.updatePlanCard();
-        this.updateUserChip();
+        this.refreshPlanUI();
         this.showProSuccess();
         return;
       }
 
-      const messages: Record<string, string> = {
-        "no-challenge": "El código ya no es válido. Solicita uno nuevo.",
-        expired: "El código ha caducado. Solicita uno nuevo.",
-        mismatch: "El código no coincide. Revísalo e inténtalo otra vez.",
-        "too-many-attempts": "Demasiados intentos. Solicita un código nuevo.",
-      };
-      errorEl.textContent = messages[result.reason] ?? "No se pudo verificar el código.";
+      activateBtn.disabled = false;
+      activateBtn.textContent = "Activar Pro";
+      errorEl.textContent = {
+        invalid: "La clave no es válida o la suscripción ha terminado. Revisa que esté completa.",
+        "device-limit":
+          "Esta clave ya está en uso en el máximo de dispositivos. Quita Pro de uno de ellos desde su perfil.",
+        network: "No se pudo conectar con Polar. Revisa tu conexión e inténtalo de nuevo.",
+      }[result.reason];
     };
 
-    document.getElementById("otpBackBtn")!.addEventListener("click", () => {
-      otpService.reset();
-      this.openEmailModal();
-    });
-    document.getElementById("otpVerifyBtn")!.addEventListener("click", () => verify());
+    document.getElementById("licenseCancelBtn")!.addEventListener("click", () => this.closeModal());
+    activateBtn.addEventListener("click", () => void activate());
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") verify();
+      if (e.key === "Enter") void activate();
     });
-  }
-
-  /**
-   * Confirmación cuando la solicitud se envía al administrador.
-   * @param {string} email - Correo del solicitante.
-   */
-  private showRequestSent(email: string): void {
-    otpService.reset();
-    this.modalBox.innerHTML = `
-      <h2>${ICONS.check} Solicitud enviada</h2>
-      <p class="modal-success">Hemos recibido tu solicitud desde <strong>${escapeHtml(email)}</strong>.</p>
-      <p class="modal-sub">Te escribiremos a ese correo para activar tu acceso Pro.</p>
-      <div class="modal-actions">
-        <button class="btn btn-primary" id="successCloseBtn">Cerrar</button>
-      </div>
-    `;
-    document.getElementById("successCloseBtn")!.addEventListener("click", () => this.closeModal());
   }
 
   /**
    * Mensaje de éxito tras activar Pro.
    */
   private showProSuccess(): void {
+    this.modalOverlay.style.display = "flex";
     this.modalBox.innerHTML = `
       <h2>${ICONS.check} ¡Pro activado!</h2>
       <p class="modal-success">Ya puedes grabar sin límite de tiempo, en 4K y a 60 FPS.</p>
@@ -2089,6 +2160,7 @@ export class Dashboard {
  */
 async function bootstrap(): Promise<void> {
   // La carga es tolerante a fallos: si no hay almacenamiento, la app arranca igual.
+  clearLegacyData();
   await library.init();
   new Dashboard();
 }

@@ -23,6 +23,7 @@ import {
   getMicStream,
   drawWebcamOverlay,
 } from "./stream";
+import { startTicker } from "./ticker";
 import type {
   RecordingConfig,
   RecordingResult,
@@ -48,8 +49,8 @@ export class ScreenRecorder {
   private combinedStream: MediaStream | null = null;
   private audioContext: AudioContext | null = null;
   private lastFormat: ResolvedFormat | null = null;
-  /** Controla el bucle de dibujo, independiente del estado de grabación. */
-  private renderActive = false;
+  /** Detiene el bucle de dibujo. Es independiente del estado de grabación. */
+  private stopTicker: (() => void) | null = null;
 
   // Modo creador de contenido
   private webcamStream: MediaStream | null = null;
@@ -58,7 +59,6 @@ export class ScreenRecorder {
   private creatorConfig: RecordingConfig | null = null;
 
   private data: Blob[] = [];
-  private animationFrameId: number | null = null;
   private state: RecorderState = {
     isRecording: false,
     isPaused: false,
@@ -180,7 +180,7 @@ export class ScreenRecorder {
         await this.setupWebcam();
       }
       if (fullConfig.includeMic) {
-        this.micStream = await getMicStream();
+        await this.setupMic();
       }
 
       // Pintar ya el primer fotograma: si el canvas está vacío, su stream no
@@ -193,7 +193,7 @@ export class ScreenRecorder {
 
       // Arrancar el bucle de dibujo ANTES de la vista previa y del MediaRecorder,
       // para que el stream del canvas tenga imagen desde el principio.
-      this.startRenderLoop();
+      this.startRenderLoop(fps);
 
       // La vista previa muestra el CANVAS, no la captura original: así se ve
       // exactamente lo que se va a grabar, incluido el recorte vertical y los
@@ -375,23 +375,14 @@ export class ScreenRecorder {
 
   /**
    * Inicia el bucle de renderizado del canvas.
+   * @param {number} fps - Fotogramas por segundo.
    */
-  private startRenderLoop(): void {
-    // El bucle se controla con su propio flag, no con `isRecording`, para poder
-    // alimentar la vista previa antes de que empiece la grabación.
-    this.renderActive = true;
-
-    const renderFrame = () => {
-      if (!this.renderActive || !this.sourceVideo || !this.ctx || !this.canvas) {
-        return;
-      }
-
+  private startRenderLoop(fps: number): void {
+    this.stopRenderLoop();
+    this.stopTicker = startTicker(fps, () => {
+      if (!this.canvas) return;
       this.paintFrame({ width: this.canvas.width, height: this.canvas.height });
-      this.animationFrameId = requestAnimationFrame(renderFrame);
-    };
-
-    // Iniciar el bucle
-    renderFrame();
+    });
   }
 
   /**
@@ -438,6 +429,23 @@ export class ScreenRecorder {
       console.warn("No se pudo activar la webcam, se graba sin ella:", error);
       this.webcamStream = null;
       this.webcamVideo = null;
+      this.emitEvent("warning", "webcam");
+    }
+  }
+
+  /**
+   * Prepara el micrófono del modo creador.
+   *
+   * Igual que con la webcam, si falla se graba sin él y se avisa: la captura de
+   * pantalla ya está concedida y no merece la pena perderla.
+   */
+  private async setupMic(): Promise<void> {
+    try {
+      this.micStream = await getMicStream();
+    } catch (error) {
+      console.warn("No se pudo activar el micrófono, se graba sin él:", error);
+      this.micStream = null;
+      this.emitEvent("warning", "mic");
     }
   }
 
@@ -453,11 +461,8 @@ export class ScreenRecorder {
    * Detiene el bucle de renderizado.
    */
   private stopRenderLoop(): void {
-    this.renderActive = false;
-    if (this.animationFrameId) {
-      cancelAnimationFrame(this.animationFrameId);
-      this.animationFrameId = null;
-    }
+    this.stopTicker?.();
+    this.stopTicker = null;
   }
 
   /**
