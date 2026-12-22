@@ -129,6 +129,21 @@ export function canCaptureScreen(): boolean {
 }
 
 /**
+ * Indica si el navegador puede capturar el audio del sistema o de una pestaña.
+ *
+ * Firefox y Safari no lo permiten y no hay forma directa de preguntarlo. Se
+ * deduce de `suppressLocalAudioPlayback`, una opción de esa misma captura que
+ * solo existe en los navegadores que la admiten.
+ *
+ * @returns {boolean} false si se sabe que no es posible.
+ */
+export function canCaptureSystemAudio(): boolean {
+  const supported = navigator.mediaDevices?.getSupportedConstraints?.();
+  if (!supported) return true;
+  return "suppressLocalAudioPlayback" in supported;
+}
+
+/**
  * Verifica si el navegador soporta todas las APIs necesarias para SCREENREC.
  * @returns {boolean} True si todo está soportado.
  */

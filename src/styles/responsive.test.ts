@@ -50,6 +50,13 @@ describe("Estructura adaptable", () => {
     expect(css).toContain("@media (max-width: 680px)");
   });
 
+  it("aplica la maquetación del menú también sin contraer", () => {
+    // Un selector suelto delante de `.nav` la limitaba al menú contraído y en
+    // móvil las opciones salían apiladas.
+    const clean = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(clean).toMatch(/\}\s*\.nav \{\s*display: flex;/);
+  });
+
   it("incluye el viewport con soporte para pantallas con muesca", () => {
     expect(html).toMatch(/name="viewport"[^>]*width=device-width/);
     expect(html).toMatch(/viewport-fit=cover/);

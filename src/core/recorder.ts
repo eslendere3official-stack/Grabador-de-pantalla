@@ -121,12 +121,15 @@ export class ScreenRecorder {
    * Inicia una nueva grabación.
    * @param {RecordingConfig} config - Configuración de la grabación.
    * @param {HTMLVideoElement} previewElement - Elemento para la vista previa.
+   * @param {() => Promise<void>} beforeStart - Espera previa a grabar, con la
+   *   captura ya concedida (p. ej. la cuenta atrás).
    * @returns {Promise<RecordingResult>} Resultado de la grabación.
    * @throws {Error} Si no se puede iniciar la grabación.
    */
   public async startRecording(
     config: Partial<RecordingConfig> = {},
-    previewElement?: HTMLVideoElement
+    previewElement?: HTMLVideoElement,
+    beforeStart?: () => Promise<void>
   ): Promise<RecordingResult> {
     // Validar que no haya una grabación en curso
     if (this.state.isRecording) {
@@ -223,6 +226,18 @@ export class ScreenRecorder {
         this.audioContext = combined.audioContext;
       } else {
         this.combinedStream = this.canvasStream;
+      }
+
+      if (fullConfig.includeAudio && !hasSystemAudio) {
+        this.emitEvent("warning", "systemAudio");
+      }
+
+      if (beforeStart) {
+        await beforeStart();
+        // Si se dejó de compartir durante la espera, no hay nada que grabar.
+        if (this.displayStream.getVideoTracks()[0].readyState === "ended") {
+          throw new Error(ERROR_MESSAGES.PERMISSION_DENIED);
+        }
       }
 
       // Resolver el formato pedido por el usuario (con fallback si no hay soporte)

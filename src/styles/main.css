@@ -172,7 +172,7 @@ body {
   gap: 10px;
 }
 
-.app.collapsed /* Navegación */
+/* Navegación */
 /*
   La navegación ya no se estira: el perfil queda justo debajo del menú en vez
   de anclado al fondo, evitando el gran hueco vacío entre ambos.

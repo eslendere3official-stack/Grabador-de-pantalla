@@ -51,6 +51,11 @@ describe("resolveFormat", () => {
     expect(result.fellBack).toBe(true);
   });
 
+  it("pide audio AAC en MP4 para que se oiga en editores y reproductores", () => {
+    stubSupport(["mp4"]);
+    expect(resolveFormat("mp4").mimeType).toContain("mp4a.40.2");
+  });
+
   it("devuelve siempre un mimeType utilizable", () => {
     stubSupport(["webm"]);
     expect(resolveFormat("mp4").mimeType).toBeTruthy();
