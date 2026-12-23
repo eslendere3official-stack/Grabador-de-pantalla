@@ -180,7 +180,7 @@ describe("Dashboard (prueba de humo)", () => {
     document.querySelector<HTMLButtonElement>('.nav-item[data-view="settings"]')!.click();
 
     // Tres tarjetas: plan, almacenamiento y compatibilidad.
-    expect(document.querySelectorAll("#view-settings .panel-card").length).toBe(3);
+    expect(document.querySelectorAll("#view-settings .panel-card").length).toBe(4);
 
     // Cada fila tiene etiqueta y valor, para que todo quede alineado.
     const rows = document.querySelectorAll("#planSummary .data-row");

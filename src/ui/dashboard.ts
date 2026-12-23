@@ -54,6 +54,8 @@ import { formatTime, formatFileSize } from "@/utils/format";
 import { Select, type SelectOption } from "./components/Select";
 import { Toggle } from "./components/Toggle";
 import { showDeviceScreen } from "./device-screen";
+import { bindThemeButton, bindThemeOptions } from "./theme";
+import { hideSplash, initPointerEffects, moveIndicator, renderDigits } from "./motion";
 import type {
   RecordingConfig,
   RecordingResult,
@@ -188,6 +190,13 @@ export class Dashboard {
     this.initBanner();
     this.initStaticIcons();
     this.initFaq();
+    bindThemeButton(
+      document.getElementById("themeToggle")!,
+      document.getElementById("themeToggleIcon")!,
+      document.getElementById("themeToggleLabel")!
+    );
+    bindThemeOptions(document.getElementById("themeOptions")!);
+    initPointerEffects(document.body);
     this.setupEventListeners();
     this.applyMobileDefaults();
     this.updateFormatInfo();
@@ -256,7 +265,7 @@ export class Dashboard {
   private initStaticIcons(): void {
     document.getElementById("collapseBtn")!.innerHTML = ICONS.panelClose;
     document.getElementById("userAvatar")!.innerHTML = ICONS.user;
-    document.getElementById("placeholderIcon")!.innerHTML = ICONS.record;
+    document.getElementById("settingsThemeIcon")!.innerHTML = ICONS.moon;
     this.fullscreenBtn.innerHTML = ICONS.expand;
     this.saveLibraryBtn.innerHTML = `${ICONS.save} Guardar en biblioteca`;
     this.downloadLink.innerHTML = `${ICONS.download} Descargar video`;
@@ -289,6 +298,21 @@ export class Dashboard {
       btn.addEventListener("click", () => this.switchView(item.id));
       nav.appendChild(btn);
     });
+
+    // La pastilla se recoloca al contraer el menú o cambiar el ancho.
+    if (typeof ResizeObserver === "function") {
+      new ResizeObserver(() => this.updateNavIndicator()).observe(nav);
+    }
+  }
+
+  /**
+   * Lleva la pastilla de la navegación hasta la sección activa.
+   */
+  private updateNavIndicator(): void {
+    moveIndicator(
+      document.getElementById("navIndicator")!,
+      document.querySelector<HTMLElement>(".nav-item.active")
+    );
   }
 
   /**
@@ -301,6 +325,8 @@ export class Dashboard {
     document.querySelectorAll(".nav-item").forEach((el) => {
       el.classList.toggle("active", (el as HTMLElement).dataset.view === viewId);
     });
+
+    this.updateNavIndicator();
 
     document.querySelectorAll(".view").forEach((el) => {
       (el as HTMLElement).style.display = "none";
@@ -875,7 +901,14 @@ export class Dashboard {
   private subscribeLibrary(): void {
     const update = (items: LibraryItem[]): void => {
       if (this.libraryBadge) {
+        const grew = items.length > Number(this.libraryBadge.textContent);
         this.libraryBadge.textContent = String(items.length);
+        // Al guardar, el contador da un pequeño salto.
+        this.libraryBadge.classList.remove("bump");
+        if (grew) {
+          void this.libraryBadge.offsetWidth;
+          this.libraryBadge.classList.add("bump");
+        }
         this.libraryBadge.classList.toggle("visible", items.length > 0);
       }
       if (this.currentView === "library") this.renderGallery();
@@ -903,8 +936,6 @@ export class Dashboard {
 
     const fallback = preferred === "mp4" ? "WebM (VP9)" : "MP4 (H.264)";
     formatInfo.innerHTML = `Tu navegador no admite <strong>${preferred.toUpperCase()}</strong>. Se grabará en <strong>${fallback}</strong>.`;
-    formatInfo.style.borderColor = "rgba(245,158,11,0.35)";
-    formatInfo.style.color = "#fcd34d";
     formatInfo.style.display = "block";
   }
 
@@ -958,7 +989,7 @@ export class Dashboard {
     if (isPro()) {
       this.planBadge.textContent = "Plan Pro";
       this.planBadge.classList.add("pro");
-      this.planTimer.textContent = "∞";
+      renderDigits(this.planTimer, "∞");
       this.planBarFill.style.width = "100%";
       this.planNote.textContent = "Grabación ilimitada. ¡Gracias por tu apoyo!";
       this.upgradeBtn.style.display = "none";
@@ -971,7 +1002,7 @@ export class Dashboard {
 
     this.planBadge.textContent = "Plan gratuito";
     this.planBadge.classList.remove("pro");
-    this.planTimer.textContent = formatClock(remaining);
+    renderDigits(this.planTimer, formatClock(remaining));
     this.planBarFill.style.width = `${Math.max(0, Math.min(100, (remaining / limit) * 100))}%`;
     this.planNote.textContent =
       remaining > 0
@@ -1069,7 +1100,7 @@ export class Dashboard {
     this.limitReached = false;
     this.elapsedSeconds = 0;
     this.recordStartTime = Date.now();
-    this.recLimitEl.textContent = formatClock(this.recordLimitSeconds);
+    renderDigits(this.recLimitEl, formatClock(this.recordLimitSeconds));
     this.recCounter.style.display = "inline-flex";
     this.updateUIForRecording();
     this.updateClipBar();
@@ -1182,8 +1213,8 @@ export class Dashboard {
     this.stopTick();
     this.tickInterval = window.setInterval(() => {
       this.elapsedSeconds = (Date.now() - this.recordStartTime) / 1000;
-      this.recTimer.textContent = formatTime(this.elapsedSeconds);
-      this.recElapsed.textContent = formatClock(this.elapsedSeconds);
+      renderDigits(this.recTimer, formatTime(this.elapsedSeconds));
+      renderDigits(this.recElapsed, formatClock(this.elapsedSeconds));
 
       if (!isPro()) {
         const remaining = Math.max(0, this.remainingAtStart - this.elapsedSeconds);
@@ -1283,6 +1314,8 @@ export class Dashboard {
    * @param {RecordingResult} result - Resultado.
    */
   private showResult(result: RecordingResult): void {
+    this.appEl.classList.remove("recording");
+    document.querySelector(".rec-dot")?.classList.remove("live");
     this.previewVideo.style.display = "none";
     this.liveIndicator.style.display = "none";
     this.recCounter.style.display = "none";
@@ -1329,7 +1362,7 @@ export class Dashboard {
       });
 
       this.savedCurrentToLibrary = true;
-      this.saveLibraryBtn.innerHTML = `${ICONS.check} Guardado`;
+      this.saveLibraryBtn.innerHTML = `<span class="pop">${ICONS.check}</span> Guardado`;
     } catch (error) {
       console.error("No se pudo guardar en la biblioteca:", error);
       this.saveLibraryBtn.disabled = false;
@@ -1424,10 +1457,12 @@ export class Dashboard {
     this.startBtn.style.display = "none";
     this.stopBtn.style.display = "flex";
     this.actionFooter.style.display = "none";
-    this.recTimer.textContent = "00:00:00";
-    this.recElapsed.textContent = "00:00";
+    renderDigits(this.recTimer, "00:00:00");
+    renderDigits(this.recElapsed, "00:00");
     this.statusBadge.classList.add("active");
     this.statusBadge.innerHTML = '<span class="pulse-dot"></span> Grabando';
+    // Detiene los adornos: los recursos del equipo son para el vídeo.
+    this.appEl.classList.add("recording");
     // El punto del título solo se enciende en rojo cuando se está grabando.
     document.querySelector(".rec-dot")?.classList.add("live");
 
@@ -1452,6 +1487,7 @@ export class Dashboard {
     this.startBtn.disabled = false;
     (this.placeholderText as HTMLButtonElement).disabled = false;
     document.querySelector(".rec-dot")?.classList.remove("live");
+    this.appEl.classList.remove("recording");
     const limitLabel = document.getElementById("clipLimitLabel");
     if (limitLabel) limitLabel.textContent = "Duración";
     this.previewVideo.style.display = "none";
@@ -1462,7 +1498,7 @@ export class Dashboard {
     this.actionFooter.style.display = "none";
     this.startBtn.style.display = "flex";
     this.panControl.style.display = "none";
-    this.recTimer.textContent = "00:00:00";
+    renderDigits(this.recTimer, "00:00:00");
     this.statusBadge.classList.remove("active");
     this.statusBadge.textContent = "En espera";
     this.missingSources = [];
@@ -2192,8 +2228,14 @@ export class Dashboard {
 async function bootstrap(): Promise<void> {
   // La carga es tolerante a fallos: si no hay almacenamiento, la app arranca igual.
   clearLegacyData();
-  await library.init();
-  new Dashboard();
+  const startedAt = performance.now();
+  try {
+    await library.init();
+    new Dashboard();
+  } finally {
+    // También si algo falla: la pantalla de carga nunca debe tapar la app.
+    hideSplash(startedAt);
+  }
 }
 
 /**

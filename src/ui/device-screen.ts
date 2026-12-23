@@ -3,13 +3,14 @@
  */
 
 import { APP_NAME, APP_URL, ICONS } from "@/config/constants";
+import { bindThemeButton } from "./theme";
 
 // Portátil con el punto de grabación en la pantalla.
 const LAPTOP_ART = `
   <svg viewBox="0 0 176 112" fill="none" stroke="currentColor" stroke-width="5" stroke-linejoin="round" aria-hidden="true">
     <rect x="28" y="6" width="120" height="78" rx="9" />
     <path d="M6 98h164a10 10 0 0 1-10 8H16a10 10 0 0 1-10-8Z" />
-    <circle cx="88" cy="45" r="15" fill="#e41d20" stroke="none" />
+    <circle cx="88" cy="45" r="15" class="device-art-dot" stroke="none" />
   </svg>`;
 
 /**
@@ -59,8 +60,9 @@ export function showDeviceScreen(root: HTMLElement, mobile: boolean): void {
     : "Abre SCREENREC con Chrome, Edge o Firefox actualizado y empieza a grabar.";
 
   root.innerHTML = `
+    <button class="icon-btn device-theme" id="deviceThemeBtn" type="button"></button>
     <main class="device-inner">
-      <img class="device-logo" src="${document.querySelector<HTMLImageElement>(".brand-logo")?.src ?? ""}" alt="${APP_NAME}" />
+      <svg class="device-logo" viewBox="0 0 700 185" role="img" aria-label="${APP_NAME}"><use href="#logo" /></svg>
       <div class="device-main">
         <div class="device-art">${LAPTOP_ART}</div>
         <h1 class="device-title">${title}</h1>
@@ -74,6 +76,7 @@ export function showDeviceScreen(root: HTMLElement, mobile: boolean): void {
     </main>
   `;
   root.style.display = "block";
+  bindThemeButton(document.getElementById("deviceThemeBtn")!);
 
   const copyBtn = document.getElementById("deviceCopyBtn")!;
   const linkEl = document.getElementById("deviceLink")!;

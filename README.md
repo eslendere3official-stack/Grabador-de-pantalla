@@ -25,6 +25,7 @@
 - **🧑‍🏫 Modo creador (Pro)**: Tu cámara en círculo y cuenta atrás.
 - **📚 Biblioteca local**: Las grabaciones se guardan en el navegador; no se suben a ningún servidor.
 - **🔒 Bloqueo de Controles**: Evita cambios accidentales durante la grabación.
+- **🌗 Modo claro y oscuro**: Sigue al sistema o se elige en el menú y en Ajustes.
 - **📱 Diseño Responsive**: Se adapta al tamaño de la ventana. Grabar requiere un ordenador; en el móvil se muestra una pantalla para enviarse el enlace.
 
 ---

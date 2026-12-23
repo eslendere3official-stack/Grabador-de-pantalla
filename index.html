@@ -7,17 +7,73 @@
       name="description"
       content="SCREENREC - Grabador de pantalla profesional con superpoderes"
     />
-    <meta name="theme-color" content="#08090c" />
+    <meta name="theme-color" content="#e9ebf1" />
     <title>SCREENREC - Grabador de Pantalla Profesional</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <!-- Antes de pintar nada, para que no haya un destello del tema contrario.
+         La clave es STORAGE_KEYS.THEME. -->
+    <script>
+      (function () {
+        var theme = null;
+        try {
+          theme = localStorage.getItem("screenrec_theme_v1");
+        } catch (e) {
+          // Sin almacenamiento se sigue el tema del sistema.
+        }
+        if (theme !== "light" && theme !== "dark") {
+          theme =
+            window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches
+              ? "dark"
+              : "light";
+        }
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
   </head>
   <body>
+    <!-- Logo compartido: toma el color del texto, así sirve en claro y en oscuro -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="logo" viewBox="0 0 700 185">
+        <rect
+          x="7"
+          y="7"
+          width="686"
+          height="171"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="14"
+        />
+        <path
+          fill="currentColor"
+          d="M76.1 128.1Q68 128.1 62 125Q56 122 52.6 115.7Q49.3 109.5 49.1 100.1H63.9Q64.1 104 65.6 106.7Q67.1 109.4 69.8 110.7Q72.4 112.1 75.9 112.1Q79.1 112.1 81.4 111Q83.8 109.9 85 107.9Q86.2 105.9 86.2 103.3Q86.2 101 85.1 99.3Q83.9 97.7 81.6 96.4Q79.3 95.2 75.7 94.2L68.8 92.2Q60.4 89.8 55.6 84.3Q50.8 78.8 50.8 69.6Q50.8 62.1 54.1 56.4Q57.4 50.7 63.1 47.6Q68.8 44.4 76.1 44.4Q83.7 44.4 89.2 47.6Q94.7 50.8 97.8 56.5Q100.8 62.2 100.9 69.8H86.1Q85.8 65.4 83.3 62.9Q80.7 60.4 76.1 60.4Q73 60.4 70.9 61.5Q68.8 62.5 67.8 64.2Q66.8 66 66.8 68.3Q66.8 70.8 67.9 72.6Q69.1 74.3 71.3 75.4Q73.5 76.6 76.3 77.4L82 79Q86.7 80.3 90.4 82.5Q94 84.6 96.6 87.6Q99.1 90.6 100.5 94.6Q101.8 98.5 101.8 103.4Q101.8 111.1 98.7 116.6Q95.7 122.2 89.9 125.1Q84.2 128.1 76.1 128.1ZM140.8 128.1Q132.1 128.1 125.1 123.2Q118.2 118.4 114.1 109Q110.1 99.7 110.1 86.3Q110.1 72.9 114.2 63.5Q118.3 54.2 125.2 49.3Q132.2 44.4 140.8 44.4Q146.6 44.4 151.6 46.4Q156.5 48.4 160.3 52.2Q164.1 56.1 166.4 61.6Q168.8 67.2 169.5 74.3H154Q153.6 71.3 152.5 68.9Q151.5 66.5 149.8 64.8Q148.2 63.1 146 62.2Q143.8 61.4 141.2 61.4Q136.5 61.4 133 64.3Q129.5 67.3 127.7 72.8Q125.8 78.4 125.8 86.3Q125.8 94.5 127.7 100Q129.6 105.6 133.1 108.4Q136.5 111.1 141.1 111.1Q143.8 111.1 145.9 110.3Q148.1 109.4 149.8 107.7Q151.4 106 152.5 103.6Q153.6 101.2 154 98.2H169.6Q169.1 103.7 167.1 109Q165 114.3 161.4 118.6Q157.8 123 152.6 125.5Q147.5 128.1 140.8 128.1ZM179.6 127V45.5H206.2Q213.5 45.5 218.8 48.8Q224.1 52.1 227 58.2Q229.8 64.3 229.8 72.6Q229.8 81 226.9 86.9Q224 92.8 218.6 95.9Q213.2 98.9 205.7 98.9H188.8V83.7H202.9Q206.6 83.7 209 82.5Q211.4 81.3 212.6 78.8Q213.9 76.4 213.9 72.6Q213.9 68.8 212.6 66.2Q211.4 63.7 209 62.4Q206.5 61.2 202.9 61.2H195V127ZM215.2 127 199.4 89.8H215.9L232.1 127ZM240.3 127V45.5H285.4V61.3H255.7V78.1H283V93.5H255.7V111.2H285.3V127ZM296.3 127V45.5H341.4V61.3H311.7V78.1H339V93.5H311.7V111.2H341.4V127ZM352.4 127V45.5H369.3L387.4 82.3Q389.2 86 390.8 89.9Q392.5 93.8 394.2 98.6Q395.8 103.3 397.5 109.5H396.1Q395.8 105 395.5 99.5Q395.3 94.1 395 88.9Q394.8 83.7 394.8 80.2V45.5H410.6V127H393.6L377 93.3Q374.8 88.6 373 84.5Q371.2 80.3 369.4 75.4Q367.6 70.6 365.1 64H366.9Q367.2 69.9 367.5 75.4Q367.8 81 368 85.6Q368.1 90.2 368.1 93.3V127ZM422.3 127V45.5H448.9Q456.2 45.5 461.5 48.8Q466.9 52.1 469.7 58.2Q472.6 64.3 472.6 72.6Q472.6 81 469.7 86.9Q466.7 92.8 461.3 95.9Q455.9 98.9 448.5 98.9H431.5V83.7H445.7Q449.3 83.7 451.7 82.5Q454.1 81.3 455.4 78.8Q456.6 76.4 456.6 72.6Q456.6 68.8 455.4 66.2Q454.1 63.7 451.7 62.4Q449.2 61.2 445.6 61.2H437.7V127ZM458 127 442.1 89.8H458.6L474.8 127ZM483 127V45.5H528.1V61.3H498.4V78.1H525.7V93.5H498.4V111.2H528V127Z"
+        />
+        <path d="M599 44a48 48 0 1 0 0 97" fill="none" stroke="currentColor" stroke-width="21" />
+        <circle cx="622" cy="92" r="34" fill="#e2001a" />
+      </symbol>
+    </svg>
+
+    <!-- ============ Pantalla de carga ============ -->
+    <div class="splash" id="splash" role="status" aria-label="Cargando SCREENREC">
+      <div class="splash-lens">
+        <span class="orb"><span class="orb-core"></span></span>
+        <svg class="splash-ring" viewBox="0 0 100 100" aria-hidden="true">
+          <circle cx="50" cy="50" r="48" />
+          <circle class="splash-ring-fill" cx="50" cy="50" r="48" pathLength="100" />
+        </svg>
+      </div>
+      <svg class="splash-logo" viewBox="0 0 700 185" aria-hidden="true">
+        <use href="#logo" />
+      </svg>
+    </div>
+
     <div class="app" id="app">
       <!-- ============ Columna 1: Sidebar ============ -->
       <aside class="sidebar" id="sidebar">
         <div class="sidebar-head">
           <a class="brand" href="#" id="brandLink" aria-label="SCREENREC">
-            <img class="brand-logo" src="./logo.svg" alt="SCREENREC" />
+            <svg class="brand-logo" viewBox="0 0 700 185" aria-hidden="true">
+              <use href="#logo" />
+            </svg>
             <span class="brand-mini" aria-hidden="true"></span>
           </a>
           <!-- Al contraer, este botón pasa a colocarse debajo del logo -->
@@ -31,6 +87,8 @@
         </div>
 
         <nav class="nav" id="nav">
+          <!-- Pastilla que se desliza hasta la sección activa -->
+          <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
           <!-- Items inyectados por JS -->
         </nav>
 
@@ -42,6 +100,10 @@
               <span class="user-name" id="userName">Invitado</span>
               <span class="user-plan" id="userPlan">Plan gratuito</span>
             </span>
+          </button>
+          <button class="theme-toggle" id="themeToggle" type="button">
+            <span class="theme-toggle-icon" id="themeToggleIcon"></span>
+            <span class="theme-toggle-label" id="themeToggleLabel">Modo oscuro</span>
           </button>
         </div>
       </aside>
@@ -102,9 +164,17 @@
         <!-- Vista: grabador -->
         <div class="view" id="view-dashboard">
           <div class="hero-banner" id="heroBanner">
-            <img class="hero-logo" src="./logo.svg" alt="SCREENREC" />
+            <svg class="hero-logo" viewBox="0 0 700 185" role="img" aria-label="SCREENREC">
+              <use href="#logo" />
+            </svg>
             <div class="hero-benefits" id="heroBenefits"></div>
             <div class="hero-dots" id="heroDots"></div>
+            <!-- Adorno: lentes de cristal superpuestas -->
+            <div class="hero-art" aria-hidden="true">
+              <span class="orb"></span>
+              <span class="hero-lens"></span>
+              <span class="hero-lens small"></span>
+            </div>
           </div>
 
           <div class="stage-card">
@@ -144,7 +214,7 @@
 
               <!-- Zona pulsable: iniciar la grabación desde el propio reproductor -->
               <button class="placeholder" id="placeholderText" type="button">
-                <span class="placeholder-icon" id="placeholderIcon"></span>
+                <span class="placeholder-icon orb"><span class="orb-core"></span></span>
                 <span class="placeholder-title">Listo para grabar</span>
                 <span class="placeholder-cta">Pulsa aquí para empezar</span>
                 <span class="placeholder-hint">
@@ -178,7 +248,7 @@
 
               <div class="stage-actions" id="stageActions">
                 <button id="startBtn" class="btn btn-primary btn-record">
-                  <span class="btn-rec-dot"></span> Iniciar grabación
+                  Iniciar grabación <span class="btn-cap"><span class="btn-rec-dot"></span></span>
                 </button>
                 <button id="stopBtn" class="btn btn-danger" style="display: none">
                   Detener y procesar
@@ -260,6 +330,21 @@
               </header>
               <div class="panel-card-body">
                 <div id="storageInfo" class="data-list"></div>
+              </div>
+            </section>
+
+            <section class="panel-card">
+              <header class="panel-card-head">
+                <span class="panel-card-icon" id="settingsThemeIcon"></span>
+                <div>
+                  <h3 class="panel-card-title">Apariencia</h3>
+                  <p class="panel-card-sub">Colores de la aplicación</p>
+                </div>
+              </header>
+              <div class="panel-card-body">
+                <div class="segmented" id="themeOptions" role="radiogroup" aria-label="Tema">
+                  <!-- Opciones inyectadas por JS -->
+                </div>
               </div>
             </section>
 

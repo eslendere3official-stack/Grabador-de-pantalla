@@ -178,7 +178,7 @@ describe("Alineación de los paneles", () => {
 
     // Misma sangría horizontal en cabecera y cuerpo: bordes exactos.
     const horizontal = (rule: string): string =>
-      rule.match(/padding: *[\d.]+px +([\d.]+px)/)?.[1] ?? "";
+      rule.match(/padding: *[\d.]+(?:px)? +([\d.]+px)/)?.[1] ?? "";
     expect(horizontal(head)).toBe(horizontal(body));
     expect(horizontal(head)).not.toBe("");
   });
