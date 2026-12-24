@@ -8,8 +8,7 @@ const SPLASH_AGAIN_MS = 500;
 const SPLASH_SEEN_KEY = "screenrec_splash_seen";
 
 /** Superficies en las que un brillo sigue al puntero. */
-const SHEEN_SELECTOR =
-  ".config-panel, .stage-card, .plan-card, .hero-banner, .panel-card, .section-card, .stat-card, .faq-group";
+const SHEEN_SELECTOR = ".panel-card, .section-card, .stat-card, .faq-group";
 const RIPPLE_SELECTOR = ".btn, .device-btn";
 
 /**
@@ -146,4 +145,88 @@ export function initPointerEffects(root: HTMLElement): void {
     button.appendChild(ripple);
     window.setTimeout(() => ripple.remove(), 600);
   });
+}
+
+let toastTimer = 0;
+
+/**
+ * Muestra un aviso breve que se retira solo.
+ * @param {string} message - Texto del aviso.
+ * @param {{ label: string; onClick: () => void }} [action] - Botón opcional.
+ */
+export function showToast(message: string, action?: { label: string; onClick: () => void }): void {
+  const toast = document.getElementById("toast");
+  if (!toast) return;
+  const hide = (): void => toast.classList.remove("visible");
+
+  toast.textContent = message;
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action.label;
+    button.addEventListener("click", () => {
+      hide();
+      action.onClick();
+    });
+    toast.append(button);
+  }
+  toast.classList.add("visible");
+  window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(hide, 4500);
+}
+
+/**
+ * Muestra la ayuda de los elementos con `data-tip` al pasar el ratón o llegar
+ * con el teclado. Es un único globo fijo: ningún contenedor puede recortarlo.
+ * @param {HTMLElement} root - Elemento que recibe los eventos.
+ */
+export function initTooltips(root: HTMLElement): void {
+  const tooltip = document.getElementById("tooltip");
+  if (!tooltip) return;
+  let timer = 0;
+
+  const hide = (): void => {
+    window.clearTimeout(timer);
+    tooltip.classList.remove("visible");
+  };
+  const showFor = (target: EventTarget | null, delay: number): void => {
+    hide();
+    const owner = (target as Element | null)?.closest?.<HTMLElement>("[data-tip]");
+    // Con el menú desplegado, el nombre ya se lee: repetirlo estorba.
+    if (!owner || (owner.closest(".sidebar") && isLabelVisible(owner))) return;
+
+    timer = window.setTimeout(() => {
+      if (!owner.isConnected) return;
+      tooltip.textContent = owner.dataset.tip!;
+      const box = owner.getBoundingClientRect();
+      const width = tooltip.offsetWidth;
+      const above = box.top > tooltip.offsetHeight + 16;
+      const left = box.left + box.width / 2 - width / 2;
+      tooltip.style.left = `${Math.max(8, Math.min(innerWidth - width - 8, left))}px`;
+      tooltip.style.top = `${above ? box.top - tooltip.offsetHeight - 8 : box.bottom + 8}px`;
+      tooltip.classList.add("visible");
+    }, delay);
+  };
+
+  root.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "touch") showFor(e.target, 450);
+  });
+  root.addEventListener("focusin", (e) => {
+    if ((e.target as Element).matches(":focus-visible")) showFor(e.target, 0);
+  });
+  root.addEventListener("focusout", hide);
+  root.addEventListener("pointerdown", hide);
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") hide();
+  });
+}
+
+/**
+ * Indica si un elemento del menú ya muestra su nombre.
+ * @param {HTMLElement} owner - Elemento del menú.
+ * @returns {boolean} true si el texto está a la vista.
+ */
+function isLabelVisible(owner: HTMLElement): boolean {
+  const label = owner.querySelector<HTMLElement>(".nav-label, .user-meta, .plan-label");
+  return !!label && label.offsetWidth > 0;
 }

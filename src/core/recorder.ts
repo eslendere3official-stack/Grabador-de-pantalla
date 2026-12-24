@@ -183,7 +183,7 @@ export class ScreenRecorder {
         await this.setupWebcam();
       }
       if (fullConfig.includeMic) {
-        await this.setupMic();
+        await this.setupMic(fullConfig.micDeviceId);
       }
 
       // Pintar ya el primer fotograma: si el canvas está vacío, su stream no
@@ -347,12 +347,13 @@ export class ScreenRecorder {
   }
 
   /**
-   * Pausa la grabación.
+   * Pausa la grabación. Lo que ocurra hasta reanudarla no entra en el vídeo.
    */
   public pauseRecording(): void {
-    if (!this.state.isRecording || this.state.isPaused) {
+    if (!this.state.isRecording || this.state.isPaused || !this.recorder) {
       return;
     }
+    this.recorder.pause();
     this.state.isPaused = true;
     this.emitEvent("pause");
   }
@@ -361,9 +362,10 @@ export class ScreenRecorder {
    * Reanuda la grabación.
    */
   public resumeRecording(): void {
-    if (!this.state.isRecording || !this.state.isPaused) {
+    if (!this.state.isRecording || !this.state.isPaused || !this.recorder) {
       return;
     }
+    this.recorder.resume();
     this.state.isPaused = false;
     this.emitEvent("resume");
   }
@@ -453,10 +455,12 @@ export class ScreenRecorder {
    *
    * Igual que con la webcam, si falla se graba sin él y se avisa: la captura de
    * pantalla ya está concedida y no merece la pena perderla.
+   *
+   * @param {string} [deviceId] - Micrófono elegido.
    */
-  private async setupMic(): Promise<void> {
+  private async setupMic(deviceId?: string): Promise<void> {
     try {
-      this.micStream = await getMicStream();
+      this.micStream = await getMicStream(deviceId);
     } catch (error) {
       console.warn("No se pudo activar el micrófono, se graba sin él:", error);
       this.micStream = null;

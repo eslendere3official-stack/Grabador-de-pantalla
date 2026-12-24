@@ -44,11 +44,11 @@ afterEach(() => {
 });
 
 describe("Usuario del plan gratuito", () => {
-  it("ve el banner con la oferta de Pro", async () => {
+  it("ve su tiempo disponible y su plan", async () => {
     const { Dashboard } = await import("./dashboard");
     new Dashboard();
 
-    expect(document.getElementById("heroBanner")!.style.display).not.toBe("none");
+    expect(document.getElementById("app")!.classList.contains("is-pro")).toBe(false);
     expect(document.getElementById("userPlan")!.textContent).toMatch(/gratuito/i);
     expect(document.getElementById("userName")!.textContent).toBe("Invitado");
   });
@@ -69,13 +69,12 @@ describe("Usuario Pro", () => {
     );
   });
 
-  it("no ve el banner de 'Hazte Pro' (era contradictorio)", async () => {
+  it("no ve ofertas de Pro ni etiquetas «Pro» en los ajustes", async () => {
     const { Dashboard } = await import("./dashboard");
     new Dashboard();
 
     // Ofrecer Pro a quien ya lo tiene confunde y roba espacio a la vista previa.
-    expect(document.getElementById("heroBanner")!.style.display).toBe("none");
-    expect(document.querySelectorAll(".hero-slide").length).toBe(0);
+    expect(document.getElementById("app")!.classList.contains("is-pro")).toBe(true);
   });
 
   it("no aparece como 'Invitado' teniendo plan Pro", async () => {
@@ -93,7 +92,7 @@ describe("Usuario Pro", () => {
     expect(document.getElementById("upgradeBtn")!.style.display).toBe("none");
   });
 
-  it("no tiene opciones bloqueadas con candado", async () => {
+  it("no tiene opciones bloqueadas", async () => {
     const { Dashboard } = await import("./dashboard");
     new Dashboard();
 

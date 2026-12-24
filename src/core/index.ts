@@ -10,8 +10,10 @@ export {
   drawFrame,
   createCanvasStream,
   combineStreams,
-  checkCreatorSource,
+  getWebcamStream,
 } from "./stream";
+export { MicMonitor } from "./mic-monitor";
+export type { MicStatus } from "./mic-monitor";
 export {
   isPro,
   clearLegacyData,

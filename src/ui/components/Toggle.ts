@@ -22,15 +22,16 @@ export class Toggle {
     this.container = document.createElement("div");
     this.container.className = `audio-toggle ${props.disabled ? "disabled" : ""} ${props.className || ""}`;
 
-    // Crear span para el label
-    const labelSpan = document.createElement("span");
+    // El texto también activa el interruptor y le da nombre
+    const labelSpan = document.createElement("label");
+    labelSpan.className = "toggle-label";
+    labelSpan.htmlFor = props.id;
     if (props.labelAsHtml) {
       labelSpan.innerHTML = props.label;
     } else {
       labelSpan.textContent = props.label;
     }
 
-    // Crear label para el switch
     const switchLabel = document.createElement("label");
     switchLabel.className = "switch";
 

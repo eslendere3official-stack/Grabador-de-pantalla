@@ -8,13 +8,7 @@ import {
   WEBCAM_SIZES,
   WEBCAM_MARGIN_RATIO,
 } from "@/config/constants";
-import type {
-  RecordingConfig,
-  CanvasDimensions,
-  WebcamPosition,
-  WebcamSize,
-  CreatorSource,
-} from "@/types";
+import type { RecordingConfig, CanvasDimensions, WebcamPosition, WebcamSize } from "@/types";
 
 /**
  * Calcula las dimensiones del canvas basado en la configuración.
@@ -102,9 +96,18 @@ export async function getDisplayStream(config: RecordingConfig): Promise<MediaSt
 
   const fps = FRAMERATES[config.framerate as keyof typeof FRAMERATES].fps;
 
+  // La lista completa la decide el navegador: esto solo propone qué mostrar
+  // primero. Los navegadores que no conocen una opción la ignoran.
+  const hints = {
+    ...(config.surface === "monitor" && { systemAudio: "include" }),
+    ...(config.surface === "window" && { windowAudio: "window" }),
+  };
+
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({
+      ...hints,
       video: {
+        ...(config.surface && { displaySurface: config.surface }),
         frameRate: { ideal: fps },
         // Intentar obtener la resolución deseada
         width: { ideal: calculateCanvasDimensions(config).width },
@@ -250,10 +253,11 @@ export async function getWebcamStream(): Promise<MediaStream> {
  * Aquí sí interesa el procesado de voz del navegador (cancelación de eco y
  * supresión de ruido), al contrario que con el audio del sistema.
  *
+ * @param {string} [deviceId] - Micrófono elegido; sin él, el predeterminado.
  * @returns {Promise<MediaStream>} Stream del micrófono.
  * @throws {Error} Si no hay micrófono o se deniega el permiso.
  */
-export async function getMicStream(): Promise<MediaStream> {
+export async function getMicStream(deviceId?: string): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("Tu navegador no permite usar el micrófono.");
   }
@@ -262,6 +266,8 @@ export async function getMicStream(): Promise<MediaStream> {
     return await navigator.mediaDevices.getUserMedia({
       video: false,
       audio: {
+        // "ideal": si se desconecta, se usa otro en vez de fallar.
+        ...(deviceId && { deviceId: { ideal: deviceId } }),
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
@@ -273,20 +279,6 @@ export async function getMicStream(): Promise<MediaStream> {
     }
     throw new Error("No se pudo acceder al micrófono.");
   }
-}
-
-/**
- * Pide permiso para la cámara o el micrófono y los suelta enseguida.
- *
- * Sirve para resolver el permiso al configurar la grabación: si se pidiera al
- * empezar, el aviso del navegador podría quedar oculto tras la pestaña grabada.
- *
- * @param {CreatorSource} source - Fuente a comprobar.
- * @throws {Error} Si no está disponible o se deniega el permiso.
- */
-export async function checkCreatorSource(source: CreatorSource): Promise<void> {
-  const stream = source === "mic" ? await getMicStream() : await getWebcamStream();
-  stream.getTracks().forEach((track) => track.stop());
 }
 
 /**

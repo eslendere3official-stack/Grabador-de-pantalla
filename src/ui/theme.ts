@@ -6,6 +6,7 @@
  */
 
 import { ICONS, STORAGE_KEYS } from "@/config/constants";
+import { Segmented } from "./components/Segmented";
 
 export type Theme = "light" | "dark";
 export type ThemePreference = Theme | "system";
@@ -17,7 +18,7 @@ const OPTIONS: { value: ThemePreference; label: string; icon: string }[] = [
 ];
 
 // Color de la barra del navegador, igual al --page de cada tema.
-const BROWSER_BAR: Record<Theme, string> = { light: "#e9ebf1", dark: "#08090d" };
+const BROWSER_BAR: Record<Theme, string> = { light: "#e9ebf1", dark: "#0a0c12" };
 
 const listeners = new Set<() => void>();
 
@@ -28,16 +29,16 @@ const systemDark =
 
 /**
  * Preferencia guardada por el usuario.
- * @returns {ThemePreference} "system" si no ha elegido ninguna.
+ * @returns {ThemePreference} "dark", el tema principal, si no ha elegido ninguna.
  */
 export function getThemePreference(): ThemePreference {
   try {
     const stored = localStorage.getItem(STORAGE_KEYS.THEME);
-    if (stored === "light" || stored === "dark") return stored;
+    if (stored === "light" || stored === "system") return stored;
   } catch {
-    // Sin almacenamiento se sigue el tema del sistema.
+    // Sin almacenamiento se usa el tema principal.
   }
-  return "system";
+  return "dark";
 }
 
 /**
@@ -72,8 +73,7 @@ function applyTheme(): void {
 export function setThemePreference(preference: ThemePreference, origin?: HTMLElement): void {
   const before = getTheme();
   try {
-    if (preference === "system") localStorage.removeItem(STORAGE_KEYS.THEME);
-    else localStorage.setItem(STORAGE_KEYS.THEME, preference);
+    localStorage.setItem(STORAGE_KEYS.THEME, preference);
   } catch {
     // Silencioso.
   }
@@ -104,20 +104,13 @@ export function setThemePreference(preference: ThemePreference, origin?: HTMLEle
 /**
  * Convierte un botón en el interruptor entre claro y oscuro.
  * @param {HTMLElement} button - Botón.
- * @param {HTMLElement} [iconEl] - Dónde va el icono; por defecto, el botón.
- * @param {HTMLElement} [labelEl] - Dónde va el texto, si lo hay.
  */
-export function bindThemeButton(
-  button: HTMLElement,
-  iconEl: HTMLElement = button,
-  labelEl?: HTMLElement
-): void {
+export function bindThemeButton(button: HTMLElement): void {
   const update = (): void => {
     const next = getTheme() === "dark" ? "claro" : "oscuro";
-    iconEl.innerHTML = next === "claro" ? ICONS.sun : ICONS.moon;
-    if (labelEl) labelEl.textContent = `Modo ${next}`;
-    button.title = `Cambiar a modo ${next}`;
-    button.setAttribute("aria-label", button.title);
+    button.innerHTML = next === "claro" ? ICONS.sun : ICONS.moon;
+    button.dataset.tip = `Cambiar a modo ${next}`;
+    button.setAttribute("aria-label", button.dataset.tip);
   };
   button.addEventListener("click", () => {
     setThemePreference(getTheme() === "dark" ? "light" : "dark", button);
@@ -131,26 +124,15 @@ export function bindThemeButton(
  * @param {HTMLElement} container - Contenedor.
  */
 export function bindThemeOptions(container: HTMLElement): void {
-  container.innerHTML = OPTIONS.map(
-    ({ value, label, icon }) => `
-      <label class="segmented-option">
-        <input type="radio" name="theme" value="${value}" />
-        <span>${ICONS[icon]} ${label}</span>
-      </label>`
-  ).join("");
-
-  const inputs = container.querySelectorAll<HTMLInputElement>("input");
-  inputs.forEach((input) => {
-    input.addEventListener("change", () => {
-      setThemePreference(input.value as ThemePreference, input.parentElement!);
-    });
+  const control = new Segmented({
+    name: "theme",
+    label: "Tema",
+    options: OPTIONS,
+    value: getThemePreference(),
+    onChange: (value, option) => setThemePreference(value as ThemePreference, option),
   });
-
-  const update = (): void => {
-    inputs.forEach((input) => (input.checked = input.value === getThemePreference()));
-  };
-  listeners.add(update);
-  update();
+  container.replaceChildren(control.getElement());
+  listeners.add(() => control.setValue(getThemePreference()));
 }
 
 systemDark?.addEventListener?.("change", applyTheme);

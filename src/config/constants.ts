@@ -1,4 +1,5 @@
 import type {
+  CaptureSurface,
   Orientation,
   Resolution,
   Framerate,
@@ -63,7 +64,8 @@ export const PRO = {
   priceLabel: "4,99 €/mes",
   features: [
     "Grabación sin el límite de 3 minutos al día",
-    "Modo creador: tu cámara en círculo sobre el vídeo y cuenta atrás",
+    "Tu cámara en círculo sobre el vídeo",
+    "Modo creador, con cuenta atrás al empezar",
     "Resolución 2K y 4K (el plan gratuito llega a 1080p)",
     "60 FPS ultra fluido y hasta 30 Mbps",
     "Soporte prioritario",
@@ -96,8 +98,8 @@ export const FREE_MAX_RECORDING_SECONDS = 180;
 
 // Opciones del selector de formato de salida
 export const FORMAT_OPTIONS: { value: "mp4" | "webm"; label: string }[] = [
-  { value: "mp4", label: "MP4 (Premiere, CapCut)" },
-  { value: "webm", label: "WebM (para la web)" },
+  { value: "mp4", label: "MP4 (H.264)" },
+  { value: "webm", label: "WebM (VP9)" },
 ];
 
 // ============================================
@@ -152,6 +154,13 @@ export const ICONS: Record<string, string> = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
   edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.12 2.12 0 0 1 3 3L12 15l-4 1 1-4z"/></svg>',
   film: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M7 3v18M17 3v18M2 9h5M2 15h5M17 9h5M17 15h5"/></svg>',
+  window:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M6.5 6.5h.01M9.5 6.5h.01"/></svg>',
+  tab: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9.5h18M12.5 4v5.5"/></svg>',
+  camera:
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="7"/><circle cx="12" cy="10" r="2.6"/><path d="M8.5 16.2 7 21h10l-1.5-4.8"/></svg>',
+  pause:
+    '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1.4"/><rect x="14" y="5" width="4" height="14" rx="1.4"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14.2A8.5 8.5 0 1 1 9.8 3.5a6.8 6.8 0 0 0 10.7 10.7Z"/></svg>',
   smartphone:
@@ -169,39 +178,10 @@ export const ICONS: Record<string, string> = {
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 18h20l-2-9-5 4-3-7-3 7-5-4z"/></svg>',
 };
 
-// Beneficios que rota el banner superior
-export const APP_BENEFITS: { icon: string; title: string; text: string }[] = [
-  {
-    icon: "record",
-    title: "Graba en calidad profesional",
-    text: "Hasta 4K y 60 FPS directamente desde tu navegador.",
-  },
-  {
-    icon: "smartphone",
-    title: "Horizontal y vertical",
-    text: "Formato 16:9 para YouTube o 9:16 para Reels y TikTok.",
-  },
-  {
-    icon: "zap",
-    title: "Sin instalar nada",
-    text: "Todo funciona online, sin programas ni extensiones.",
-  },
-  {
-    icon: "shield",
-    title: "100% privado",
-    text: "Tus grabaciones se procesan en tu equipo, no se suben a ningún servidor.",
-  },
-  {
-    icon: "sparkles",
-    title: "Hazte Pro",
-    text: "Desbloquea grabación ilimitada, 4K y 60 FPS.",
-  },
-];
-
 // Elementos de navegación del panel lateral.
 export const NAV_ITEMS: { id: string; label: string; icon: string }[] = [
   { id: "dashboard", label: "Grabar", icon: "record" },
-  { id: "library", label: "Biblioteca", icon: "library" },
+  { id: "library", label: "Grabaciones", icon: "library" },
   { id: "settings", label: "Ajustes", icon: "settings" },
   { id: "support", label: "Ayuda", icon: "support" },
 ];
@@ -213,7 +193,7 @@ export const FAQ_CATEGORIES = [
   "Primeros pasos",
   "Vídeo y audio",
   "Plan y límites",
-  "Biblioteca y datos",
+  "Grabaciones y datos",
   "Dispositivos",
 ] as const;
 
@@ -224,7 +204,7 @@ export const FAQ_ITEMS: { category: FaqCategory; question: string; answer: strin
     category: "Primeros pasos",
     question: "¿Cómo empiezo a grabar?",
     answer:
-      "Elige la orientación y la calidad en el panel de la izquierda y pulsa <strong>Iniciar grabación</strong>. El navegador te preguntará qué quieres compartir: una pestaña, una ventana o toda la pantalla. Elige una opción y confirma. Si quieres que se oiga tu voz, activa antes <strong>Narrar con mi micrófono</strong>. Cuando termines, pulsa <strong>Detener y procesar</strong> para obtener el vídeo.",
+      "Elige en la configuración qué quieres grabar y con qué calidad y pulsa <strong>Iniciar grabación</strong>. El navegador te preguntará qué quieres compartir: una pestaña, una ventana o toda la pantalla. Elige una opción y confirma. Si quieres que se oiga tu voz, activa antes <strong>Micrófono</strong>: el medidor te confirma que se te oye. Cuando termines, pulsa <strong>Finalizar</strong> para obtener el vídeo. También puedes <strong>pausar</strong>: ese tiempo no se graba ni gasta crédito.",
   },
   {
     category: "Vídeo y audio",
@@ -240,7 +220,7 @@ export const FAQ_ITEMS: { category: FaqCategory; question: string; answer: strin
   },
   {
     category: "Plan y límites",
-    question: "¿Por qué algunas opciones tienen un candado?",
+    question: "¿Por qué algunas opciones están marcadas como Pro?",
     answer:
       "Las resoluciones <strong>2K y 4K</strong>, los <strong>60 FPS</strong> y los bitrates altos están reservados al plan Pro. En el plan gratuito puedes grabar en 1080p a 30 FPS con calidad alta, que es más que suficiente para la mayoría de usos.",
   },
@@ -257,26 +237,26 @@ export const FAQ_ITEMS: { category: FaqCategory; question: string; answer: strin
       "Elige <strong>MP4 (H.264)</strong> si vas a editar el vídeo en programas como Premiere, CapCut o DaVinci, o subirlo a redes sociales: es el más compatible. Elige <strong>WebM (VP9)</strong> si el vídeo es para web. Si tu navegador no admite el formato elegido, la app cambia al otro automáticamente y te avisa.",
   },
   {
-    category: "Biblioteca y datos",
+    category: "Grabaciones y datos",
     question: "¿Dónde se guardan mis grabaciones?",
     answer:
-      "En tu propio equipo. <strong>Nada se sube a ningún servidor</strong>: el vídeo se procesa y se guarda dentro de tu navegador. Al terminar puedes descargarlo o pulsar <strong>Guardar en biblioteca</strong>, y ahí seguirá disponible <strong>aunque cierres la página o apagues el ordenador</strong>.",
+      "En tu propio equipo. <strong>Nada se sube a ningún servidor</strong>: el vídeo se procesa y se guarda dentro de tu navegador. Al terminar puedes descargarlo o pulsar <strong>Guardar</strong>, y en la sección <strong>Grabaciones</strong> seguirá disponible <strong>aunque cierres la página o apagues el ordenador</strong>.",
   },
   {
-    category: "Biblioteca y datos",
-    question: "¿Las grabaciones de la biblioteca se pierden al cerrar la página?",
+    category: "Grabaciones y datos",
+    question: "¿Las grabaciones guardadas se pierden al cerrar la página?",
     answer:
       "No. Se guardan en el almacenamiento de tu navegador, así que las encontrarás al volver. Ten en cuenta estas tres cosas: <strong>solo están en ese navegador y dispositivo</strong> (no aparecen en el móvil si grabaste en el ordenador), se <strong>borran si limpias los datos de navegación</strong>, y en <strong>modo incógnito</strong> desaparecen al cerrar la ventana. Descarga lo importante para tenerlo a salvo.",
   },
   {
-    category: "Biblioteca y datos",
+    category: "Grabaciones y datos",
     question: "¿Se puede recuperar un vídeo que eliminé?",
     answer:
-      "No. Como las grabaciones nunca salen de tu equipo, al eliminar un vídeo de la biblioteca no hay copia en ningún sitio y no se puede recuperar. Por eso pedimos confirmación antes de borrar.",
+      "No. Como las grabaciones nunca salen de tu equipo, al eliminar un vídeo no hay copia en ningún sitio y no se puede recuperar. Por eso pedimos confirmación antes de borrar.",
   },
   {
-    category: "Biblioteca y datos",
-    question: "¿Cuánto puedo guardar en la biblioteca?",
+    category: "Grabaciones y datos",
+    question: "¿Cuántas grabaciones puedo guardar?",
     answer:
       "Depende del espacio que tu navegador reserve para la web, que suele ser bastante (varios GB). En <strong>Ajustes</strong> puedes ver cuánto ocupan tus grabaciones y cuánto espacio hay disponible. Si se llena, la app te avisará al guardar: elimina grabaciones antiguas o descárgalas para liberar sitio.",
   },
@@ -294,9 +274,9 @@ export const FAQ_ITEMS: { category: FaqCategory; question: string; answer: strin
   },
   {
     category: "Primeros pasos",
-    question: "¿Qué es el modo creador?",
+    question: "¿Qué son la cámara y el modo creador?",
     answer:
-      "Es un conjunto de funciones Pro pensadas para grabar tutoriales y contenido para redes: <strong>tu cámara en un círculo</strong> sobre la grabación (puedes elegir esquina y tamaño) y una <strong>cuenta atrás</strong> de 3 segundos, después de elegir qué compartir, para prepararte antes de empezar. Todo se procesa en tu equipo y queda incrustado en el vídeo final.",
+      "Son funciones Pro para tutoriales y contenido para redes. La <strong>cámara</strong> te muestra en un círculo sobre la grabación: eliges la esquina y el tamaño, y ves cómo queda antes de empezar. El <strong>modo creador</strong> añade una cuenta atrás de 3 segundos, después de elegir qué compartir, para prepararte. Todo se procesa en tu equipo y queda incrustado en el vídeo final.",
   },
   {
     category: "Dispositivos",
@@ -308,7 +288,7 @@ export const FAQ_ITEMS: { category: FaqCategory; question: string; answer: strin
     category: "Plan y límites",
     question: "¿Cómo activo el plan Pro?",
     answer:
-      "Pulsa <strong>Desbloquear Pro</strong> y completa la suscripción. Polar, la plataforma de pago, te dará una <strong>clave de licencia</strong>. Cópiala, vuelve a la app, pulsa <strong>Ya tengo una clave</strong> y pégala: Pro se activa al instante.",
+      "Pulsa <strong>Descubrir Screenrec Pro</strong> y completa la suscripción. Polar, la plataforma de pago, te dará una <strong>clave de licencia</strong>. Cópiala, vuelve a la app, pulsa <strong>Ya tengo una clave</strong> y pégala: Pro se activa al instante.",
   },
   {
     category: "Plan y límites",
@@ -324,30 +304,46 @@ export const FAQ_ITEMS: { category: FaqCategory; question: string; answer: strin
   },
 ];
 
+/**
+ * Qué se puede grabar. Los valores son los de `displaySurface`: abren la ventana
+ * del navegador por esa sección, pero quien elige al final es el usuario.
+ */
+export const CAPTURE_SURFACES: {
+  value: CaptureSurface;
+  label: string;
+  icon: string;
+  /** Cómo se nombra en las indicaciones: «elige…». */
+  target: string;
+}[] = [
+  { value: "monitor", label: "Pantalla", icon: "monitor", target: "la pantalla" },
+  { value: "window", label: "Ventana", icon: "window", target: "la ventana" },
+  { value: "browser", label: "Pestaña", icon: "tab", target: "la pestaña" },
+];
+
 // Opciones de orientación
 export const ORIENTATIONS: Record<Orientation, { label: string; ratio: number }> = {
-  horizontal: { label: "Horizontal 16:9 (YouTube)", ratio: 16 / 9 },
-  vertical: { label: "Vertical 9:16 (Reels/TikTok)", ratio: 9 / 16 },
+  horizontal: { label: "Horizontal 16:9", ratio: 16 / 9 },
+  vertical: { label: "Vertical 9:16", ratio: 9 / 16 },
 } as const;
 
 // Opciones de resolución (píxeles verticales para horizontal, píxeles horizontales para vertical)
 export const RESOLUTIONS: Record<Resolution, { label: string; pixels: number }> = {
-  "1080": { label: "1080p (Full HD)", pixels: 1080 },
-  "1440": { label: "1440p (2K)", pixels: 1440 },
-  "2160": { label: "2160p (4K)", pixels: 2160 },
+  "1080": { label: "1080p Full HD", pixels: 1080 },
+  "1440": { label: "1440p 2K", pixels: 1440 },
+  "2160": { label: "2160p 4K", pixels: 2160 },
 } as const;
 
 // Opciones de FPS
 export const FRAMERATES: Record<Framerate, { label: string; fps: number }> = {
-  "30": { label: "30 FPS (Estándar)", fps: 30 },
-  "60": { label: "60 FPS (Ultra fluido)", fps: 60 },
+  "30": { label: "30 FPS", fps: 30 },
+  "60": { label: "60 FPS", fps: 60 },
 } as const;
 
 // Opciones de bitrate (en bits por segundo)
 export const BITRATES: Record<Bitrate, { label: string; bps: number }> = {
-  "8000000": { label: "Alta (8 Mbps)", bps: 8_000_000 },
-  "16000000": { label: "Extrema (16 Mbps)", bps: 16_000_000 },
-  "30000000": { label: "Sin pérdidas (30 Mbps)", bps: 30_000_000 },
+  "8000000": { label: "Alta, 8 Mbps", bps: 8_000_000 },
+  "16000000": { label: "Muy alta, 16 Mbps", bps: 16_000_000 },
+  "30000000": { label: "Máxima, 30 Mbps", bps: 30_000_000 },
 } as const;
 
 // Formatos de video soportados (en orden de preferencia)

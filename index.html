@@ -7,7 +7,7 @@
       name="description"
       content="SCREENREC - Grabador de pantalla profesional con superpoderes"
     />
-    <meta name="theme-color" content="#e9ebf1" />
+    <meta name="theme-color" content="#0a0c12" />
     <title>SCREENREC - Grabador de Pantalla Profesional</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <!-- Antes de pintar nada, para que no haya un destello del tema contrario.
@@ -18,14 +18,16 @@
         try {
           theme = localStorage.getItem("screenrec_theme_v1");
         } catch (e) {
-          // Sin almacenamiento se sigue el tema del sistema.
+          // Sin almacenamiento se usa el tema principal.
         }
-        if (theme !== "light" && theme !== "dark") {
+        if (theme === "system") {
           theme =
-            window.matchMedia && matchMedia("(prefers-color-scheme: dark)").matches
-              ? "dark"
-              : "light";
+            window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches
+              ? "light"
+              : "dark";
         }
+        // El oscuro es el tema principal.
+        if (theme !== "light") theme = "dark";
         document.documentElement.dataset.theme = theme;
       })();
     </script>
@@ -81,81 +83,84 @@
             class="collapse-btn"
             id="collapseBtn"
             aria-expanded="true"
-            title="Ocultar menú"
-            aria-label="Ocultar menú"
+            data-tip="Contraer menú"
+            aria-label="Contraer menú"
           ></button>
         </div>
 
-        <nav class="nav" id="nav">
+        <nav class="nav" id="nav" aria-label="Secciones">
           <!-- Pastilla que se desliza hasta la sección activa -->
           <span class="nav-indicator" id="navIndicator" aria-hidden="true"></span>
           <!-- Items inyectados por JS -->
         </nav>
 
-        <!-- Perfil y control del menú, agrupados justo debajo de la navegación -->
-        <div class="sidebar-tail">
-          <button class="user-chip" id="userChip" title="Ver mi perfil">
-            <span class="avatar" id="userAvatar"></span>
-            <span class="user-meta">
-              <span class="user-name" id="userName">Invitado</span>
-              <span class="user-plan" id="userPlan">Plan gratuito</span>
-            </span>
-          </button>
-          <button class="theme-toggle" id="themeToggle" type="button">
-            <span class="theme-toggle-icon" id="themeToggleIcon"></span>
-            <span class="theme-toggle-label" id="themeToggleLabel">Modo oscuro</span>
-          </button>
+        <!-- Plan, perfil y tema, al pie del menú -->
+        <div class="sidebar-tail" id="sidebarTail">
+          <section class="plan-card" id="planCard" aria-label="Tu plan">
+            <span class="plan-badge" id="planBadge">Tu plan gratuito</span>
+            <span class="plan-time" id="planTimer">03:00</span>
+            <span class="plan-label" id="planLabel">Tiempo disponible hoy</span>
+            <div class="plan-bar"><div class="plan-bar-fill" id="planBarFill"></div></div>
+            <p class="plan-note" id="planNote">Tu tiempo se renueva diariamente.</p>
+            <button class="btn btn-pro" id="upgradeBtn">Descubrir Screenrec Pro</button>
+          </section>
+          <div class="sidebar-user">
+            <button class="user-chip" id="userChip" aria-label="Mi perfil" data-tip="Mi perfil">
+              <span class="avatar" id="userAvatar"></span>
+              <span class="user-meta">
+                <span class="user-name" id="userName">Invitado</span>
+                <span class="user-plan" id="userPlan">Plan gratuito</span>
+              </span>
+            </button>
+            <button class="icon-btn" id="themeToggle" type="button"></button>
+          </div>
         </div>
       </aside>
 
       <!-- ============ Columna 2: Configuración ============ -->
-      <section class="config-panel" id="configPanel">
-        <div class="config-head">
-          <h1>Configura tu captura</h1>
-          <p class="subtitle">Ajustes de grabación profesional</p>
-        </div>
+      <section class="config-panel" id="configPanel" aria-labelledby="configTitle">
+        <h1 class="config-title" id="configTitle">Configuración</h1>
 
         <div class="config-body" id="configBody">
-          <div id="orientation"></div>
-          <div id="format"></div>
-          <div id="resolution"></div>
-          <div id="framerate"></div>
-          <div id="quality"></div>
-          <div id="audioToggleWrapper"></div>
-          <div id="micToggleWrapper"></div>
-
-          <!-- Modo creador de contenido -->
-          <div class="creator-section">
-            <div class="creator-head">
-              <span class="creator-title">
-                <span class="creator-icon" id="creatorIcon"></span>
-                Modo creador
-              </span>
-              <span class="badge-pro" id="creatorProBadge">Pro</span>
-            </div>
-            <div id="creatorToggleWrapper"></div>
-            <div class="creator-options" id="creatorOptions" style="display: none">
-              <div id="webcamToggleWrapper"></div>
+          <div class="config-group">
+            <h2 class="group-title">Fuente de captura</h2>
+            <div id="surface"></div>
+            <p class="group-hint" id="surfaceHint"></p>
+            <div id="orientation"></div>
+            <div id="webcamToggleWrapper"></div>
+            <div class="sub-options" id="webcamOptions" style="display: none">
               <div id="webcamPosition"></div>
               <div id="webcamSize"></div>
-              <div id="countdownToggleWrapper"></div>
             </div>
           </div>
-          <!-- Solo se muestra si hay algo que advertir (p. ej. cambio de formato) -->
-          <div class="format-info" id="formatInfo" style="display: none"></div>
-        </div>
 
-        <!-- Tarjeta de gestión de plan -->
-        <div class="plan-card" id="planCard">
-          <div class="plan-top">
-            <span class="plan-badge" id="planBadge">Plan gratuito</span>
-            <span class="plan-time" id="planTimer">03:00</span>
+          <div class="config-group">
+            <h2 class="group-title">Calidad de grabación</h2>
+            <div id="resolution"></div>
+            <div id="framerate"></div>
+            <div id="quality"></div>
+            <div id="format"></div>
+            <!-- Solo se muestra si hay algo que advertir (p. ej. cambio de formato) -->
+            <div class="format-info" id="formatInfo" style="display: none"></div>
           </div>
-          <div class="plan-bar"><div class="plan-bar-fill" id="planBarFill"></div></div>
-          <p class="plan-note" id="planNote">
-            3 minutos gratis al día. El crédito se renueva cada día.
-          </p>
-          <button class="btn btn-pro" id="upgradeBtn">Desbloquear Pro</button>
+
+          <div class="config-group">
+            <h2 class="group-title">Audio</h2>
+            <div id="audioToggleWrapper"></div>
+            <div id="micToggleWrapper"></div>
+            <div class="sub-options" id="micOptions" style="display: none">
+              <div id="micDevice"></div>
+              <div class="mic-meter" id="micMeter">
+                <span class="mic-bars" id="micBars" aria-hidden="true"></span>
+                <span class="mic-status" id="micStatus" role="status"></span>
+              </div>
+            </div>
+          </div>
+
+          <div class="config-group">
+            <h2 class="group-title">Opciones adicionales</h2>
+            <div id="creatorToggleWrapper"></div>
+          </div>
         </div>
       </section>
 
@@ -163,34 +168,19 @@
       <main class="main" id="main">
         <!-- Vista: grabador -->
         <div class="view" id="view-dashboard">
-          <div class="hero-banner" id="heroBanner">
-            <svg class="hero-logo" viewBox="0 0 700 185" role="img" aria-label="SCREENREC">
-              <use href="#logo" />
-            </svg>
-            <div class="hero-benefits" id="heroBenefits"></div>
-            <div class="hero-dots" id="heroDots"></div>
-            <!-- Adorno: lentes de cristal superpuestas -->
-            <div class="hero-art" aria-hidden="true">
-              <span class="orb"></span>
-              <span class="hero-lens"></span>
-              <span class="hero-lens small"></span>
-            </div>
-          </div>
-
-          <div class="stage-card">
+          <!-- data-stage indica el momento de la grabación (ver setStage en dashboard.ts) -->
+          <div class="stage-card" id="stageCard" data-stage="ready">
             <div class="stage-header">
-              <div class="stage-title"><span class="rec-dot"></span> Vista de captura</div>
+              <h2 class="stage-title">Vista de captura</h2>
               <div class="stage-tools">
-                <span class="status-badge" id="statusBadge">En espera</span>
-                <span class="rec-counter" id="recCounter" style="display: none">
-                  <span id="recElapsed">00:00</span>
-                  <span class="rec-counter-sep">/</span>
-                  <span id="recLimit">03:00</span>
+                <span class="status-badge" role="status">
+                  <span class="rec-dot" aria-hidden="true"></span>
+                  <span id="statusBadge">Listo</span>
                 </span>
                 <button
                   class="icon-btn"
                   id="fullscreenBtn"
-                  title="Pantalla completa"
+                  data-tip="Pantalla completa"
                   aria-label="Pantalla completa"
                 ></button>
               </div>
@@ -202,28 +192,37 @@
               <span class="corner bl"></span>
               <span class="corner br"></span>
 
-              <div class="live-indicator" id="liveIndicator">
-                <span class="pulse-dot"></span> GRABANDO
-              </div>
-
               <!-- Cuenta atrás previa a la grabación -->
               <div class="countdown" id="countdownOverlay" style="display: none">
                 <span class="countdown-number" id="countdownNumber">3</span>
                 <span class="countdown-hint">La grabación está a punto de empezar</span>
               </div>
 
-              <!-- Zona pulsable: iniciar la grabación desde el propio reproductor -->
-              <button class="placeholder" id="placeholderText" type="button">
-                <span class="placeholder-icon orb"><span class="orb-core"></span></span>
-                <span class="placeholder-title">Listo para grabar</span>
-                <span class="placeholder-cta">Pulsa aquí para empezar</span>
-                <span class="placeholder-hint">
-                  Marca "Compartir audio" en la ventana del navegador si quieres sonido.
-                </span>
-              </button>
+              <!-- Mensaje en reposo. No es un botón: solo hay uno para grabar, abajo. -->
+              <div class="placeholder" id="placeholderText">
+                <span class="placeholder-icon" id="placeholderIcon" aria-hidden="true"></span>
+                <span class="placeholder-title" id="placeholderTitle">Todo listo para grabar</span>
+                <span class="placeholder-hint" id="placeholderHint"></span>
+              </div>
 
               <video id="previewVideo" muted autoplay playsinline style="display: none"></video>
               <video id="resultVideo" controls playsinline style="display: none"></video>
+              <!-- Tu cámara, donde quedará en el vídeo -->
+              <video
+                class="camera-preview"
+                id="cameraPreview"
+                muted
+                autoplay
+                playsinline
+                style="display: none"
+              ></video>
+
+              <div class="completion" id="completion" style="display: none">
+                <span class="completion-icon" id="completionIcon" aria-hidden="true"></span>
+                <h3 class="completion-title">Grabación completada</h3>
+                <p class="completion-meta" id="completionMeta"></p>
+                <button class="btn btn-strong" id="viewBtn" type="button"></button>
+              </div>
             </div>
 
             <div class="pan-control" id="panControl">
@@ -231,49 +230,54 @@
               <input type="range" id="panSlider" min="0" max="100" value="50" />
             </div>
 
-            <!-- Panel unificado: información a la izquierda, acción a la derecha -->
+            <!-- Barra inferior: información a la izquierda, acción a la derecha -->
             <div class="clip-panel">
               <div class="clip-info">
                 <div class="clip-time">
                   <span class="clip-time-value" id="recTimer">00:00:00</span>
                   <span class="clip-time-label" id="clipLimitLabel">Duración</span>
                 </div>
-                <div class="clip-specs">
-                  <span class="chip" id="qualityPill">HD 30</span>
+                <div class="clip-specs" id="clipSpecs">
+                  <span class="chip" id="resolutionPill">1080p</span>
+                  <span class="chip" id="fpsPill">30 FPS</span>
                   <span class="chip" id="formatPill">MP4</span>
-                  <span class="chip" id="orientationPill">16:9</span>
                   <span class="chip" id="audioPill">Con audio</span>
                 </div>
               </div>
 
+              <div class="action-footer" id="actionFooter" style="display: none">
+                <button
+                  id="discardBtn"
+                  class="icon-btn"
+                  data-tip="Descartar"
+                  aria-label="Descartar"
+                ></button>
+                <button id="saveLibraryBtn" class="btn btn-secondary">Guardar</button>
+                <a id="downloadLink" class="btn btn-secondary" download>Descargar</a>
+              </div>
+
               <div class="stage-actions" id="stageActions">
                 <button id="startBtn" class="btn btn-primary btn-record">
-                  Iniciar grabación <span class="btn-cap"><span class="btn-rec-dot"></span></span>
+                  <span id="startLabel">Iniciar grabación</span>
+                  <span class="btn-cap" aria-hidden="true"><span class="btn-rec-dot"></span></span>
                 </button>
-                <button id="stopBtn" class="btn btn-danger" style="display: none">
-                  Detener y procesar
-                </button>
+                <button id="pauseBtn" class="btn btn-secondary" style="display: none"></button>
+                <button id="stopBtn" class="btn btn-danger" style="display: none"></button>
               </div>
-            </div>
-
-            <div class="action-footer" id="actionFooter" style="display: none">
-              <button id="discardBtn" class="btn btn-secondary">Descartar</button>
-              <button id="saveLibraryBtn" class="btn btn-secondary">Guardar en biblioteca</button>
-              <a id="downloadLink" class="btn btn-primary" download>Descargar video</a>
             </div>
           </div>
         </div>
 
-        <!-- Vista: Biblioteca (pantalla completa) -->
+        <!-- Vista: Grabaciones -->
         <div class="view" id="view-library" style="display: none">
           <div class="section-card gallery-card">
             <div class="gallery-head">
               <div>
-                <h2>Biblioteca</h2>
+                <h2>Grabaciones</h2>
                 <p class="subtitle" id="gallerySubtitle">Tus grabaciones guardadas.</p>
               </div>
               <button class="btn btn-secondary gallery-clear" id="galleryClearBtn">
-                Vaciar biblioteca
+                Eliminar todas
               </button>
             </div>
             <div class="gallery-warning" id="galleryWarning"></div>
@@ -342,7 +346,7 @@
                 </div>
               </header>
               <div class="panel-card-body">
-                <div class="segmented" id="themeOptions" role="radiogroup" aria-label="Tema">
+                <div id="themeOptions">
                   <!-- Opciones inyectadas por JS -->
                 </div>
               </div>
@@ -379,8 +383,12 @@
 
     <!-- ============ Modales ============ -->
     <div class="modal-overlay" id="modalOverlay" style="display: none">
-      <div class="modal" id="modalBox"></div>
+      <div class="modal" id="modalBox" role="dialog" aria-modal="true" tabindex="-1"></div>
     </div>
+
+    <!-- Avisos breves y ayudas de los iconos -->
+    <div class="toast" id="toast" role="status"></div>
+    <div class="tooltip" id="tooltip" role="tooltip"></div>
 
     <script type="module" src="/src/index.ts"></script>
   </body>

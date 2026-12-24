@@ -20,10 +20,16 @@ const html = readFileSync(resolve(__dirname, "../../index.html"), "utf-8");
 describe("Tema", () => {
   beforeEach(() => {
     document.body.innerHTML = `<button id="b"></button><div id="o"></div>`;
-    setThemePreference("system");
+    localStorage.clear();
   });
 
-  it("sigue al sistema si no se ha elegido ninguno", () => {
+  it("es oscuro si no se ha elegido ninguno", () => {
+    expect(getThemePreference()).toBe("dark");
+    expect(getTheme()).toBe("dark");
+  });
+
+  it("puede seguir al sistema", () => {
+    setThemePreference("system");
     expect(getThemePreference()).toBe("system");
     expect(document.documentElement.dataset.theme).toBe(getTheme());
   });
@@ -37,7 +43,7 @@ describe("Tema", () => {
     expect(after).not.toBe(before);
     expect(document.documentElement.dataset.theme).toBe(after);
     expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe(after);
-    expect(button.title).toBe(`Cambiar a modo ${after === "dark" ? "claro" : "oscuro"}`);
+    expect(button.dataset.tip).toBe(`Cambiar a modo ${after === "dark" ? "claro" : "oscuro"}`);
   });
 
   it("el selector de ajustes refleja los cambios hechos desde otro control", () => {
@@ -47,13 +53,13 @@ describe("Tema", () => {
     expect(options.querySelector<HTMLInputElement>("input:checked")!.value).toBe("dark");
     setThemePreference("system");
     expect(options.querySelector<HTMLInputElement>("input:checked")!.value).toBe("system");
-    expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBeNull();
+    expect(localStorage.getItem(STORAGE_KEYS.THEME)).toBe("system");
   });
 
   it("index.html aplica el tema antes de pintar, con la misma clave", () => {
     const head = html.slice(0, html.indexOf("</head>"));
     expect(head).toContain(`localStorage.getItem("${STORAGE_KEYS.THEME}")`);
-    expect(head).toContain("prefers-color-scheme: dark");
+    expect(head).toContain("prefers-color-scheme");
   });
 });
 

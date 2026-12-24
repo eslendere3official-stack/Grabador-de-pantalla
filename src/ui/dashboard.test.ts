@@ -10,7 +10,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { Dashboard } from "./dashboard";
-import { NAV_ITEMS, APP_BENEFITS } from "@/config/constants";
+import { consumeSeconds } from "@/core/usage";
+import { NAV_ITEMS } from "@/config/constants";
 
 const HTML_PATH = resolve(__dirname, "../../index.html");
 
@@ -72,16 +73,10 @@ describe("Dashboard (prueba de humo)", () => {
     expect(document.getElementById("recordAudio")).not.toBeNull();
   });
 
-  it("construye el slider de beneficios del banner", () => {
-    new Dashboard();
-    expect(document.querySelectorAll(".hero-slide").length).toBe(APP_BENEFITS.length);
-    expect(document.querySelectorAll(".hero-dot-nav").length).toBe(APP_BENEFITS.length);
-  });
-
   it("muestra el contador del plan gratuito en la tarjeta de plan", () => {
     new Dashboard();
     expect(document.getElementById("planTimer")!.textContent).toBe("03:00");
-    expect(document.getElementById("planBadge")!.textContent).toBe("Plan gratuito");
+    expect(document.getElementById("planBadge")!.textContent).toBe("Tu plan gratuito");
   });
 
   it("el badge de la biblioteca empieza oculto", () => {
@@ -91,7 +86,7 @@ describe("Dashboard (prueba de humo)", () => {
     expect(badge.classList.contains("visible")).toBe(false);
   });
 
-  it("marca con candado las opciones Pro en el plan gratuito", () => {
+  it("señala las opciones Pro en el plan gratuito", () => {
     new Dashboard();
 
     const resolution = document.getElementById("resolutionSelect") as HTMLSelectElement;
@@ -179,7 +174,7 @@ describe("Dashboard (prueba de humo)", () => {
     new Dashboard();
     document.querySelector<HTMLButtonElement>('.nav-item[data-view="settings"]')!.click();
 
-    // Tres tarjetas: plan, almacenamiento y compatibilidad.
+    // Plan, almacenamiento, compatibilidad y apariencia.
     expect(document.querySelectorAll("#view-settings .panel-card").length).toBe(4);
 
     // Cada fila tiene etiqueta y valor, para que todo quede alineado.
@@ -203,22 +198,6 @@ describe("Dashboard (prueba de humo)", () => {
 
     expect(document.getElementById("view-library")!.style.display).toBe("flex");
     expect(document.querySelector("#galleryGrid .empty-state")).not.toBeNull();
-  });
-
-  it("usa iconos planos (SVG) en el banner, sin emojis", () => {
-    new Dashboard();
-
-    const icons = document.querySelectorAll(".hero-slide-icon");
-    expect(icons.length).toBeGreaterThan(0);
-    icons.forEach((icon) => {
-      expect(icon.querySelector("svg"), "cada beneficio debe usar un SVG").not.toBeNull();
-    });
-
-    // No deben quedar emojis en los títulos del banner.
-    const titles = Array.from(document.querySelectorAll(".hero-slide-title"))
-      .map((el) => el.textContent ?? "")
-      .join(" ");
-    expect(titles).not.toMatch(/[\u{1F300}-\u{1FAFF}]/u);
   });
 
   it("el chip de usuario abre la vista de perfil", () => {
@@ -309,20 +288,48 @@ describe("Dashboard (prueba de humo)", () => {
     expect(configPanel.contains(startBtn)).toBe(false);
   });
 
-  it("la vista previa es pulsable para empezar a grabar", () => {
+  it("tiene un solo control para empezar a grabar", () => {
     new Dashboard();
 
-    const placeholder = document.getElementById("placeholderText")!;
-    expect(placeholder.tagName).toBe("BUTTON");
-    expect(placeholder.textContent).toMatch(/pulsa aquí/i);
+    const stage = document.getElementById("stageCard")!;
+    expect(stage.dataset.stage).toBe("ready");
+    expect(stage.querySelectorAll(".btn-primary").length).toBe(1);
+    expect(document.getElementById("placeholderText")!.querySelector("button")).toBeNull();
+    expect(document.getElementById("placeholderTitle")!.textContent).toBe("Todo listo para grabar");
   });
 
   it("la barra de estado resume los ajustes activos", () => {
     new Dashboard();
 
-    expect(document.getElementById("qualityPill")!.textContent).toBe("1080p · 30 FPS");
-    expect(document.getElementById("orientationPill")!.textContent).toMatch(/16:9/);
+    expect(document.getElementById("resolutionPill")!.textContent).toBe("1080p");
+    expect(document.getElementById("fpsPill")!.textContent).toBe("30 FPS");
     expect(document.getElementById("audioPill")!.textContent).toMatch(/Con audio/);
+  });
+
+  it("la fuente elegida cambia el mensaje de la vista previa", () => {
+    new Dashboard();
+    const hint = document.getElementById("placeholderHint")!;
+    const before = hint.textContent;
+
+    document.getElementById("surface-window")!.click();
+    expect(hint.textContent).not.toBe(before);
+    expect(hint.textContent).toMatch(/ventana/i);
+  });
+
+  it("solo ofrece Pro en la tarjeta del plan", () => {
+    new Dashboard();
+    const offers = Array.from(document.querySelectorAll("button")).filter((b) =>
+      /descubrir/i.test(b.textContent ?? "")
+    );
+    expect(offers.map((b) => b.id)).toEqual(["upgradeBtn"]);
+  });
+
+  it("sin tiempo disponible, lo explica en la vista previa y en la tarjeta", () => {
+    consumeSeconds(180);
+    new Dashboard();
+    expect(document.getElementById("planTimer")!.textContent).toBe("00:00");
+    expect(document.getElementById("placeholderTitle")!.textContent).toMatch(/3 minutos de hoy/);
+    expect(document.getElementById("statusBadge")!.textContent).toBe("Sin tiempo hoy");
   });
 
   it("el punto de estado solo se enciende al grabar", () => {
@@ -355,7 +362,7 @@ describe("Dashboard (prueba de humo)", () => {
     const panel = document.querySelector(".clip-panel")!;
     // Información a la izquierda y acción a la derecha, en el mismo contenedor.
     expect(panel.contains(document.getElementById("recTimer"))).toBe(true);
-    expect(panel.contains(document.getElementById("qualityPill"))).toBe(true);
+    expect(panel.contains(document.getElementById("resolutionPill"))).toBe(true);
     expect(panel.contains(document.getElementById("startBtn"))).toBe(true);
   });
 });

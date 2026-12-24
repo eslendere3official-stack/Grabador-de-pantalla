@@ -19,12 +19,12 @@ import {
   clearLegacyData,
   estimateStorage,
   requestPersistentStorage,
-  checkCreatorSource,
 } from "@/core";
 import {
   DEFAULT_CONFIG,
   FREE_DEFAULTS,
   PRO_ONLY,
+  CAPTURE_SURFACES,
   ORIENTATIONS,
   RESOLUTIONS,
   FRAMERATES,
@@ -34,7 +34,6 @@ import {
   WEBCAM_SIZES,
   COUNTDOWN_SECONDS,
   ERROR_MESSAGES,
-  APP_BENEFITS,
   NAV_ITEMS,
   FAQ_ITEMS,
   FAQ_CATEGORIES,
@@ -53,18 +52,41 @@ import {
 import { formatTime, formatFileSize } from "@/utils/format";
 import { Select, type SelectOption } from "./components/Select";
 import { Toggle } from "./components/Toggle";
+import { Segmented } from "./components/Segmented";
+import { MicControls } from "./mic-controls";
+import { CameraPreview } from "./camera-preview";
 import { showDeviceScreen } from "./device-screen";
 import { bindThemeButton, bindThemeOptions } from "./theme";
-import { hideSplash, initPointerEffects, moveIndicator, renderDigits } from "./motion";
+import {
+  hideSplash,
+  initPointerEffects,
+  initTooltips,
+  moveIndicator,
+  renderDigits,
+  showToast,
+} from "./motion";
 import type {
   RecordingConfig,
   RecordingResult,
   WebcamPosition,
   WebcamSize,
-  CreatorSource,
+  CaptureSurface,
   MissingSource,
 } from "@/types";
 import type { LibraryItem } from "@/core";
+
+/** Momento de la grabación. El CSS lo lee en `data-stage`. */
+type Stage = "ready" | "starting" | "countdown" | "recording" | "paused" | "processing" | "done";
+
+const STAGE_STATUS: Record<Stage, string> = {
+  ready: "Listo",
+  starting: "Elige qué compartir",
+  countdown: "Prepárate",
+  recording: "Grabando",
+  paused: "En pausa",
+  processing: "Procesando",
+  done: "Grabación completada",
+};
 
 /** Ajustes que pueden estar reservados al plan Pro. */
 type GatedSetting = "resolution" | "framerate" | "bitrate";
@@ -82,15 +104,16 @@ function formatClock(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+/** Ventana estrecha: el menú pasa abajo. */
+const NARROW = "(max-width: 680px)";
+
 /**
- * Detecta si el viewport es de móvil.
- * @returns {boolean} true si es una pantalla pequeña.
+ * Comprueba una condición de pantalla.
+ * @param {string} query - Media query.
+ * @returns {boolean} true si se cumple.
  */
-function isMobileViewport(): boolean {
-  if (typeof window.matchMedia === "function") {
-    return window.matchMedia("(max-width: 680px)").matches;
-  }
-  return window.innerWidth > 0 && window.innerWidth <= 680;
+function matchesMedia(query: string): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia(query).matches;
 }
 
 /**
@@ -111,7 +134,8 @@ export class Dashboard {
   // Escenario
   private videoStage!: HTMLElement;
   private placeholderText!: HTMLElement;
-  private liveIndicator!: HTMLElement;
+  private stageCard!: HTMLElement;
+  private completion!: HTMLElement;
   private statusBadge!: HTMLElement;
   private previewVideo!: HTMLVideoElement;
   private resultVideo!: HTMLVideoElement;
@@ -119,15 +143,12 @@ export class Dashboard {
   private discardBtn!: HTMLButtonElement;
   private saveLibraryBtn!: HTMLButtonElement;
   private startBtn!: HTMLButtonElement;
+  private pauseBtn!: HTMLButtonElement;
   private stopBtn!: HTMLButtonElement;
   private panControl!: HTMLElement;
   private panSlider!: HTMLInputElement;
   private actionFooter!: HTMLElement;
   private recTimer!: HTMLElement;
-  private recCounter!: HTMLElement;
-  private recElapsed!: HTMLElement;
-  private recLimitEl!: HTMLElement;
-  private qualityPill!: HTMLElement;
   private formatPill!: HTMLElement;
   private fullscreenBtn!: HTMLButtonElement;
 
@@ -152,56 +173,57 @@ export class Dashboard {
   private framerateSelect!: Select;
   private qualitySelect!: Select;
   private audioToggle!: Toggle;
+  private surfaceSelect!: Segmented;
+  private mic!: MicControls;
+  private camera!: CameraPreview;
 
   // Modo creador
   private creatorToggle!: Toggle;
   private webcamToggle!: Toggle;
   private webcamPositionSelect!: Select;
   private webcamSizeSelect!: Select;
-  private micToggle!: Toggle;
-  private countdownToggle!: Toggle;
 
   // Estado
   private currentRecording: RecordingResult | null = null;
   private currentDuration = 0;
   private savedCurrentToLibrary = false;
   private downloadedCurrent = false;
+  private stage: Stage = "ready";
   private isRecording = false;
   /** true desde que se pulsa grabar hasta que empieza la captura o se cancela. */
   private isStarting = false;
   /** Fuentes pedidas que faltan en la grabación en curso. */
   private missingSources: MissingSource[] = [];
   private tickInterval: number | null = null;
-  private recordStartTime = 0;
+  /** Inicio del tramo actual y segundos ya grabados antes de la última pausa. */
+  private segmentStart = 0;
+  private recordedBefore = 0;
   private recordLimitSeconds = Infinity;
   private remainingAtStart = Infinity;
   private elapsedSeconds = 0;
   private limitReached = false;
-  private benefitIndex = 0;
-  private benefitInterval: number | null = null;
   private currentView = "dashboard";
   private renamingId: string | null = null;
+  private readonly pageTitle = document.title;
 
   constructor() {
     this.initElements();
     this.initNav();
     this.initSidebar();
     this.initComponents();
-    this.initBanner();
     this.initStaticIcons();
     this.initFaq();
-    bindThemeButton(
-      document.getElementById("themeToggle")!,
-      document.getElementById("themeToggleIcon")!,
-      document.getElementById("themeToggleLabel")!
-    );
+    bindThemeButton(document.getElementById("themeToggle")!);
     bindThemeOptions(document.getElementById("themeOptions")!);
     initPointerEffects(document.body);
+    initTooltips(document.body);
     this.setupEventListeners();
     this.applyMobileDefaults();
     this.updateFormatInfo();
-    this.updateQualityPill();
+    this.placePlanCard();
     this.updatePlanCard();
+    this.setStage("ready");
+    this.updateClipBar();
     this.subscribeLibrary();
     this.applyCaptureAvailability();
     this.ensureMemberSince();
@@ -228,7 +250,8 @@ export class Dashboard {
     this.appEl = document.getElementById("app")!;
     this.videoStage = document.getElementById("videoStage")!;
     this.placeholderText = document.getElementById("placeholderText")!;
-    this.liveIndicator = document.getElementById("liveIndicator")!;
+    this.stageCard = document.getElementById("stageCard")!;
+    this.completion = document.getElementById("completion")!;
     this.statusBadge = document.getElementById("statusBadge")!;
     this.previewVideo = document.getElementById("previewVideo") as HTMLVideoElement;
     this.resultVideo = document.getElementById("resultVideo") as HTMLVideoElement;
@@ -236,15 +259,12 @@ export class Dashboard {
     this.discardBtn = document.getElementById("discardBtn") as HTMLButtonElement;
     this.saveLibraryBtn = document.getElementById("saveLibraryBtn") as HTMLButtonElement;
     this.startBtn = document.getElementById("startBtn") as HTMLButtonElement;
+    this.pauseBtn = document.getElementById("pauseBtn") as HTMLButtonElement;
     this.stopBtn = document.getElementById("stopBtn") as HTMLButtonElement;
     this.panControl = document.getElementById("panControl")!;
     this.panSlider = document.getElementById("panSlider") as HTMLInputElement;
     this.actionFooter = document.getElementById("actionFooter")!;
     this.recTimer = document.getElementById("recTimer")!;
-    this.recCounter = document.getElementById("recCounter")!;
-    this.recElapsed = document.getElementById("recElapsed")!;
-    this.recLimitEl = document.getElementById("recLimit")!;
-    this.qualityPill = document.getElementById("qualityPill")!;
     this.formatPill = document.getElementById("formatPill")!;
     this.fullscreenBtn = document.getElementById("fullscreenBtn") as HTMLButtonElement;
 
@@ -267,8 +287,11 @@ export class Dashboard {
     document.getElementById("userAvatar")!.innerHTML = ICONS.user;
     document.getElementById("settingsThemeIcon")!.innerHTML = ICONS.moon;
     this.fullscreenBtn.innerHTML = ICONS.expand;
-    this.saveLibraryBtn.innerHTML = `${ICONS.save} Guardar en biblioteca`;
-    this.downloadLink.innerHTML = `${ICONS.download} Descargar video`;
+    this.downloadLink.innerHTML = `${ICONS.download} Descargar`;
+    this.discardBtn.innerHTML = ICONS.trash;
+    this.stopBtn.innerHTML = `${ICONS.stop} Finalizar`;
+    document.getElementById("viewBtn")!.innerHTML = `${ICONS.play} Ver grabación`;
+    document.getElementById("completionIcon")!.innerHTML = ICONS.check;
   }
 
   /**
@@ -281,7 +304,8 @@ export class Dashboard {
       const btn = document.createElement("button");
       btn.className = `nav-item ${item.id === "dashboard" ? "active" : ""}`;
       btn.dataset.view = item.id;
-      btn.title = item.label;
+      btn.dataset.tip = item.label;
+      btn.setAttribute("aria-label", item.label);
       btn.innerHTML = `
         <span class="nav-icon">${ICONS[item.icon] ?? ""}</span>
         <span class="nav-label">${item.label}</span>
@@ -320,6 +344,7 @@ export class Dashboard {
    * @param {string} viewId - Vista destino.
    */
   private switchView(viewId: string): void {
+    document.getElementById("toast")?.classList.remove("visible");
     this.currentView = viewId;
 
     document.querySelectorAll(".nav-item").forEach((el) => {
@@ -327,6 +352,7 @@ export class Dashboard {
     });
 
     this.updateNavIndicator();
+    this.syncDevices();
 
     document.querySelectorAll(".view").forEach((el) => {
       (el as HTMLElement).style.display = "none";
@@ -356,22 +382,15 @@ export class Dashboard {
   private initSidebar(): void {
     const collapseBtn = document.getElementById("collapseBtn") as HTMLButtonElement;
 
-    let collapsed = false;
-    try {
-      collapsed = localStorage.getItem(STORAGE_KEYS.SIDEBAR) === "collapsed";
-    } catch {
-      collapsed = false;
-    }
+    // En tableta empieza contraído, para dar sitio a la vista previa.
+    const stored = this.readStorage(STORAGE_KEYS.SIDEBAR);
+    const collapsed = stored ? stored === "collapsed" : matchesMedia("(max-width: 1024px)");
     this.applyCollapsed(collapsed, collapseBtn);
 
     collapseBtn.addEventListener("click", () => {
       const next = !this.appEl.classList.contains("collapsed");
       this.applyCollapsed(next, collapseBtn);
-      try {
-        localStorage.setItem(STORAGE_KEYS.SIDEBAR, next ? "collapsed" : "expanded");
-      } catch {
-        // Silencioso.
-      }
+      this.writeStorage(STORAGE_KEYS.SIDEBAR, next ? "collapsed" : "expanded");
     });
 
     // El logo vuelve a la vista de grabación.
@@ -394,8 +413,8 @@ export class Dashboard {
   private applyCollapsed(collapsed: boolean, btn: HTMLButtonElement): void {
     this.appEl.classList.toggle("collapsed", collapsed);
     btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
-    btn.title = collapsed ? "Mostrar menú" : "Ocultar menú";
-    btn.setAttribute("aria-label", btn.title);
+    btn.dataset.tip = collapsed ? "Desplegar menú" : "Contraer menú";
+    btn.setAttribute("aria-label", btn.dataset.tip);
   }
 
   // ============================================
@@ -432,7 +451,7 @@ export class Dashboard {
 
     return Object.entries(source[setting]).map(([value, { label }]) => ({
       value,
-      label: !pro && this.isProOnly(setting, value) ? `${label} 🔒 Pro` : label,
+      label: !pro && this.isProOnly(setting, value) ? `${label} · Pro` : label,
     }));
   }
 
@@ -448,7 +467,7 @@ export class Dashboard {
 
     if (!isPro() && this.isProOnly(setting, value)) {
       select.setValue(FREE_DEFAULTS[setting]);
-      this.updateQualityPill();
+      this.updateClipBar();
       this.openProModal(false, setting);
       return;
     }
@@ -480,7 +499,7 @@ export class Dashboard {
    * Crea los controles de configuración con iconos SVG.
    */
   private initComponents(): void {
-    const withIcon = (icon: string, text: string): string =>
+    const row = (icon: string, text: string): string =>
       `<span class="label-icon">${ICONS[icon] ?? ""}</span>${text}`;
 
     // El plan gratuito arranca con valores permitidos; Pro con los máximos.
@@ -491,200 +510,235 @@ export class Dashboard {
       bitrate: pro ? DEFAULT_CONFIG.bitrate : FREE_DEFAULTS.bitrate,
     };
 
+    this.surfaceSelect = new Segmented({
+      name: "surface",
+      label: "Qué quieres grabar",
+      className: "stacked",
+      options: CAPTURE_SURFACES,
+      value: "browser",
+      onChange: () => this.updateReadyMessage(),
+    });
+
     this.orientationSelect = new Select({
       id: "orientationSelect",
-      label: withIcon("orientation", "Orientación del video"),
+      label: row("orientation", "Orientación"),
       labelAsHtml: true,
+      tip: "Horizontal para YouTube, vertical para Reels y TikTok.",
       options: Object.entries(ORIENTATIONS).map(([value, { label }]) => ({ value, label })),
       value: DEFAULT_CONFIG.orientation,
       onChange: (value) => this.handleOrientationChange(value as "horizontal" | "vertical"),
     });
 
-    this.formatSelect = new Select({
-      id: "formatSelect",
-      label: withIcon("file", "Formato de archivo"),
-      labelAsHtml: true,
-      options: FORMAT_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
-      value: DEFAULT_CONFIG.format,
-      onChange: () => {
-        this.updateFormatInfo();
-        this.updateFormatPill();
-      },
-    });
-
     this.resolutionSelect = new Select({
       id: "resolutionSelect",
-      label: withIcon("monitor", "Resolución base"),
+      label: row("monitor", "Resolución"),
       labelAsHtml: true,
+      tip: "El vídeo nunca supera el tamaño real de lo que grabas.",
       options: this.buildGatedOptions("resolution"),
       value: initial.resolution,
       onChange: () =>
-        this.handleGatedChange("resolution", this.resolutionSelect, () => this.updateQualityPill()),
+        this.handleGatedChange("resolution", this.resolutionSelect, () => this.updateClipBar()),
     });
 
     this.framerateSelect = new Select({
       id: "framerateSelect",
-      label: withIcon("zap", "Fotogramas por segundo"),
+      label: row("zap", "Fotogramas"),
       labelAsHtml: true,
+      tip: "30 FPS basta para tutoriales. 60 FPS da más fluidez en juegos y vídeo.",
       options: this.buildGatedOptions("framerate"),
       value: initial.framerate,
       onChange: () =>
-        this.handleGatedChange("framerate", this.framerateSelect, () => this.updateQualityPill()),
+        this.handleGatedChange("framerate", this.framerateSelect, () => this.updateClipBar()),
     });
 
     this.qualitySelect = new Select({
       id: "qualitySelect",
-      label: withIcon("sparkles", "Calidad de video (bitrate)"),
+      label: row("sparkles", "Calidad"),
       labelAsHtml: true,
+      tip: "Más Mbps, más detalle y archivos más grandes.",
       options: this.buildGatedOptions("bitrate"),
       value: initial.bitrate,
       onChange: () => this.handleGatedChange("bitrate", this.qualitySelect),
     });
 
+    this.formatSelect = new Select({
+      id: "formatSelect",
+      label: row("file", "Formato"),
+      labelAsHtml: true,
+      tip: "MP4 para editar o subir a redes. WebM para páginas web.",
+      options: FORMAT_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
+      value: DEFAULT_CONFIG.format,
+      onChange: () => {
+        this.updateFormatInfo();
+        this.updateClipBar();
+      },
+    });
+
     this.audioToggle = new Toggle({
       id: "recordAudio",
-      label: `<span class="label-icon">${ICONS.volume}</span>Incluir audio del sistema`,
+      label: row("volume", "Audio del sistema"),
       labelAsHtml: true,
       checked: DEFAULT_CONFIG.includeAudio && canCaptureSystemAudio(),
       disabled: !canCaptureSystemAudio(),
+      onChange: () => {
+        this.updateClipBar();
+        this.updateReadyMessage();
+      },
     });
     if (!canCaptureSystemAudio()) {
-      this.audioToggle.getElement().title =
+      this.audioToggle.getElement().dataset.tip =
         "Este navegador no permite grabar el audio del sistema. Usa Chrome o Edge.";
     }
 
-    this.micToggle = new Toggle({
-      id: "includeMic",
-      label: `<span class="label-icon">${ICONS.mic}</span>Narrar con mi micrófono`,
-      labelAsHtml: true,
-      checked: DEFAULT_CONFIG.includeMic,
-      onChange: (checked) => {
-        this.updateClipBar();
-        if (checked) void this.verifyCreatorSource("mic", this.micToggle);
-      },
+    this.mic = new MicControls({
+      onChange: () => this.updateClipBar(),
+      onError: (message) => this.showDeviceError("Micrófono no disponible", message),
     });
 
     this.initCreatorControls();
 
+    this.replacePlaceholder("surface", this.surfaceSelect.getElement());
     this.replacePlaceholder("orientation", this.orientationSelect.getElement());
-    this.replacePlaceholder("format", this.formatSelect.getElement());
     this.replacePlaceholder("resolution", this.resolutionSelect.getElement());
     this.replacePlaceholder("framerate", this.framerateSelect.getElement());
     this.replacePlaceholder("quality", this.qualitySelect.getElement());
+    this.replacePlaceholder("format", this.formatSelect.getElement());
     this.replacePlaceholder("audioToggleWrapper", this.audioToggle.getElement());
-    this.replacePlaceholder("micToggleWrapper", this.micToggle.getElement());
 
-    this.updateFormatPill();
+    this.updateClipBar();
   }
 
   /**
-   * Crea los controles del modo creador de contenido.
+   * Crea los controles de la cámara y del modo creador.
    *
-   * Es una función Pro: en el plan gratuito el interruptor abre la oferta de
+   * Son funciones Pro: en el plan gratuito, el interruptor abre la oferta de
    * mejora en lugar de activarse.
    */
   private initCreatorControls(): void {
-    this.creatorToggle = new Toggle({
-      id: "creatorMode",
-      label: "Activar modo creador",
-      checked: false,
-      onChange: (checked) => this.handleCreatorToggle(checked),
-    });
+    const proLabel = (icon: string, text: string, detail = ""): string =>
+      `<span class="label-icon">${ICONS[icon]}</span>
+      <span class="label-text">${text}${detail && `<small>${detail}</small>`}</span>
+      <span class="badge-pro">Pro</span>`;
 
     this.webcamToggle = new Toggle({
       id: "webcamOverlay",
-      label: `<span class="label-icon">${ICONS.record}</span>Mi cámara en círculo`,
+      label: proLabel("camera", "Cámara"),
       labelAsHtml: true,
       checked: DEFAULT_CONFIG.webcam,
-      onChange: (checked) => {
-        this.updateCreatorOptions();
-        if (checked) void this.verifyCreatorSource("webcam", this.webcamToggle);
-      },
+      onChange: (checked) => void this.handleWebcamToggle(checked),
     });
+
+    const updateLayout = (): void =>
+      this.camera.setLayout(
+        this.webcamPositionSelect.getValue() as WebcamPosition,
+        this.webcamSizeSelect.getValue() as WebcamSize
+      );
 
     this.webcamPositionSelect = new Select({
       id: "webcamPositionSelect",
-      label: "Posición de la cámara",
+      label: "Posición",
       options: WEBCAM_POSITIONS.map((option) => ({ value: option.value, label: option.label })),
       value: DEFAULT_CONFIG.webcamPosition,
+      onChange: updateLayout,
     });
 
     this.webcamSizeSelect = new Select({
       id: "webcamSizeSelect",
-      label: "Tamaño de la cámara",
+      label: "Tamaño",
       options: WEBCAM_SIZES.map((option) => ({ value: option.value, label: option.label })),
       value: DEFAULT_CONFIG.webcamSize,
+      onChange: updateLayout,
     });
 
-    this.countdownToggle = new Toggle({
-      id: "countdownEnabled",
-      label: `<span class="label-icon">${ICONS.clock}</span>Cuenta atrás de ${COUNTDOWN_SECONDS} s`,
+    this.creatorToggle = new Toggle({
+      id: "creatorMode",
+      label: proLabel("clock", "Modo creador", `Cuenta atrás de ${COUNTDOWN_SECONDS} s`),
       labelAsHtml: true,
-      checked: DEFAULT_CONFIG.countdown,
+      checked: false,
+      onChange: (checked) => {
+        if (checked && !isPro()) {
+          this.creatorToggle.setChecked(false);
+          this.openProModal(false, undefined, "creator");
+        }
+      },
     });
 
-    this.replacePlaceholder("creatorToggleWrapper", this.creatorToggle.getElement());
+    this.camera = new CameraPreview(
+      document.getElementById("cameraPreview") as HTMLVideoElement,
+      () => {
+        this.webcamToggle.setChecked(false);
+        this.updateWebcamOptions();
+        showToast("La cámara se ha desconectado.");
+      }
+    );
+    updateLayout();
+
     this.replacePlaceholder("webcamToggleWrapper", this.webcamToggle.getElement());
     this.replacePlaceholder("webcamPosition", this.webcamPositionSelect.getElement());
     this.replacePlaceholder("webcamSize", this.webcamSizeSelect.getElement());
-    this.replacePlaceholder("countdownToggleWrapper", this.countdownToggle.getElement());
-
-    const icon = document.getElementById("creatorIcon");
-    if (icon) icon.innerHTML = ICONS.sparkles;
-
-    const badge = document.getElementById("creatorProBadge");
-    if (badge) badge.style.display = isPro() ? "none" : "inline-flex";
-
-    this.updateCreatorOptions();
+    this.replacePlaceholder("creatorToggleWrapper", this.creatorToggle.getElement());
+    this.updateWebcamOptions();
   }
 
   /**
-   * Gestiona la activación del modo creador (reservado a Pro).
+   * Enciende o apaga la cámara (reservada a Pro) y su vista previa.
    * @param {boolean} checked - Estado del interruptor.
    */
-  private handleCreatorToggle(checked: boolean): void {
+  private async handleWebcamToggle(checked: boolean): Promise<void> {
     if (checked && !isPro()) {
-      // Sin Pro no se activa: se revierte y se ofrece la mejora.
-      this.creatorToggle.setChecked(false);
-      this.updateCreatorOptions();
-      this.openProModal(false, undefined, "creator");
+      this.webcamToggle.setChecked(false);
+      this.openProModal(false, undefined, "camera");
       return;
     }
-    this.updateCreatorOptions();
-  }
 
-  /**
-   * Comprueba el permiso de la cámara o el micrófono al activarlos.
-   * Si no se puede usar, apaga el interruptor y explica el motivo.
-   * @param {CreatorSource} source - Fuente activada.
-   * @param {Toggle} toggle - Interruptor correspondiente.
-   */
-  private async verifyCreatorSource(source: CreatorSource, toggle: Toggle): Promise<void> {
+    this.updateWebcamOptions();
+    if (!checked) {
+      this.camera.stop();
+      return;
+    }
     try {
-      await checkCreatorSource(source);
+      await this.camera.start();
     } catch (error) {
-      toggle.setChecked(false);
-      this.updateCreatorOptions();
-      this.updateClipBar();
-      this.showAlertModal(
-        source === "mic" ? "Micrófono no disponible" : "Cámara no disponible",
-        `${(error as Error).message} Revisa el permiso en el icono que hay junto a la dirección de la página y vuelve a activarlo.`
-      );
+      this.webcamToggle.setChecked(false);
+      this.updateWebcamOptions();
+      this.showDeviceError("Cámara no disponible", (error as Error).message);
     }
   }
 
   /**
-   * Muestra u oculta las opciones del modo creador según su estado.
+   * Explica por qué no se puede usar la cámara o el micrófono.
+   * @param {string} title - Título del aviso.
+   * @param {string} message - Motivo.
    */
-  private updateCreatorOptions(): void {
-    const options = document.getElementById("creatorOptions");
-    const active = this.creatorToggle.getChecked();
-    if (options) options.style.display = active ? "block" : "none";
+  private showDeviceError(title: string, message: string): void {
+    this.showAlertModal(
+      title,
+      `${message} Revisa el permiso en el icono que hay junto a la dirección de la página y vuelve a activarlo.`
+    );
+  }
 
-    // Las opciones de la cámara solo tienen sentido si la cámara está activa.
-    const webcamOn = this.webcamToggle.getChecked();
-    this.webcamPositionSelect.setDisabled(!webcamOn);
-    this.webcamSizeSelect.setDisabled(!webcamOn);
+  /**
+   * Enciende la cámara y el micrófono de la vista previa solo cuando se ven.
+   *
+   * Se sueltan al salir de esta sección. Durante la grabación, la cámara ya sale
+   * en el vídeo, pero el medidor del micrófono sigue siendo útil.
+   */
+  private syncDevices(): void {
+    const visible = this.currentView === "dashboard";
+    const cameraOn =
+      visible && this.stage === "ready" && this.webcamToggle.getChecked() && !this.isStarting;
+    if (!cameraOn) this.camera.stop();
+    else void this.handleWebcamToggle(true);
+
+    this.mic.setListening(visible || this.isRecording);
+  }
+
+  /**
+   * Muestra los ajustes de la cámara solo si está activa.
+   */
+  private updateWebcamOptions(): void {
+    const options = document.getElementById("webcamOptions")!;
+    options.style.display = this.webcamToggle.getChecked() ? "grid" : "none";
   }
 
   /**
@@ -701,76 +755,10 @@ export class Dashboard {
    * En móvil, grabar en vertical (9:16) por defecto.
    */
   private applyMobileDefaults(): void {
-    if (isMobileViewport()) {
+    if (matchesMedia(NARROW)) {
       this.orientationSelect.setValue("vertical");
       this.handleOrientationChange("vertical");
     }
-  }
-
-  /**
-   * Crea el slider de beneficios del banner.
-   *
-   * Si el usuario ya es Pro, el banner no se muestra: ofrecerle "Hazte Pro"
-   * cuando ya lo es resulta contradictorio y roba espacio a la vista previa.
-   */
-  private initBanner(): void {
-    const banner = document.getElementById("heroBanner");
-    if (isPro()) {
-      if (banner) banner.style.display = "none";
-      return;
-    }
-
-    const container = document.getElementById("heroBenefits")!;
-    const dotsContainer = document.getElementById("heroDots")!;
-
-    APP_BENEFITS.forEach((benefit, index) => {
-      const slide = document.createElement("div");
-      slide.className = `hero-slide ${index === 0 ? "active" : ""}`;
-      // Iconos planos (SVG) para mantener un estilo coherente con el menú.
-      slide.innerHTML = `
-        <div class="hero-slide-title">
-          <span class="hero-slide-icon">${ICONS[benefit.icon] ?? ""}</span>
-          ${benefit.title}
-        </div>
-        <div class="hero-slide-text">${benefit.text}</div>
-      `;
-      container.appendChild(slide);
-
-      const dot = document.createElement("button");
-      dot.className = `hero-dot-nav ${index === 0 ? "active" : ""}`;
-      dot.setAttribute("aria-label", `Beneficio ${index + 1}`);
-      dot.addEventListener("click", () => {
-        this.showBenefit(index);
-        this.startBenefitRotation();
-      });
-      dotsContainer.appendChild(dot);
-    });
-
-    this.startBenefitRotation();
-  }
-
-  /**
-   * Muestra un beneficio concreto.
-   * @param {number} index - Índice objetivo.
-   */
-  private showBenefit(index: number): void {
-    const slides = document.querySelectorAll(".hero-slide");
-    const dots = document.querySelectorAll(".hero-dot-nav");
-    if (slides.length === 0) return;
-
-    this.benefitIndex = (index + slides.length) % slides.length;
-    slides.forEach((s, i) => s.classList.toggle("active", i === this.benefitIndex));
-    dots.forEach((d, i) => d.classList.toggle("active", i === this.benefitIndex));
-  }
-
-  /**
-   * Inicia o reinicia la rotación automática del banner.
-   */
-  private startBenefitRotation(): void {
-    if (this.benefitInterval) window.clearInterval(this.benefitInterval);
-    this.benefitInterval = window.setInterval(() => {
-      this.showBenefit(this.benefitIndex + 1);
-    }, 5000);
   }
 
   /**
@@ -839,15 +827,18 @@ export class Dashboard {
    */
   private setupEventListeners(): void {
     this.startBtn.addEventListener("click", () => void this.handleStartRecording());
-
-    // La vista previa es interactiva: se puede empezar a grabar pulsándola.
-    this.placeholderText.addEventListener("click", () => void this.handleStartRecording());
-
-    // El interruptor de audio también afecta a la barra de estado.
-    this.audioToggle.getElement().addEventListener("change", () => this.updateClipBar());
+    this.pauseBtn.addEventListener("click", () => {
+      if (recorder.getState().isPaused) recorder.resumeRecording();
+      else recorder.pauseRecording();
+    });
     this.stopBtn.addEventListener("click", () => void this.handleStopRecording());
     this.discardBtn.addEventListener("click", () => this.handleDiscard());
     this.saveLibraryBtn.addEventListener("click", () => void this.handleSaveToLibrary());
+    document.getElementById("viewBtn")!.addEventListener("click", () => {
+      this.completion.style.display = "none";
+      this.resultVideo.controls = true;
+      void this.resultVideo.play().catch(() => undefined);
+    });
     this.downloadLink.addEventListener("click", () => {
       this.downloadedCurrent = true;
     });
@@ -881,6 +872,15 @@ export class Dashboard {
       switch (event) {
         case "start":
           this.handleRecordingStart();
+          break;
+        case "pause":
+          // Se guarda lo grabado: el tiempo en pausa no cuenta ni gasta crédito.
+          this.recordedBefore = this.getElapsedSeconds();
+          this.setStage("paused");
+          break;
+        case "resume":
+          this.segmentStart = Date.now();
+          this.setStage("recording");
           break;
         case "warning":
           this.missingSources.push(data as MissingSource);
@@ -946,21 +946,16 @@ export class Dashboard {
     if (!this.resolutionSelect) return;
 
     const res = this.resolutionSelect.getValue();
-    const resLabel = res === "2160" ? "4K" : res === "1440" ? "2K" : "1080p";
-    this.qualityPill.textContent = `${resLabel} · ${this.framerateSelect.getValue()} FPS`;
+    document.getElementById("resolutionPill")!.textContent =
+      res === "2160" ? "4K" : res === "1440" ? "2K" : "1080p";
+    document.getElementById("fpsPill")!.textContent = `${this.framerateSelect.getValue()} FPS`;
     this.formatPill.textContent = this.formatSelect.getValue().toUpperCase();
-
-    const orientationPill = document.getElementById("orientationPill");
-    if (orientationPill) {
-      orientationPill.textContent =
-        this.orientationSelect.getValue() === "vertical" ? "9:16 Vertical" : "16:9 Horizontal";
-    }
 
     const audioPill = document.getElementById("audioPill");
     if (audioPill) {
       // Lo que falta en la grabación en curso no se anuncia como incluido.
       const system = this.audioToggle.getChecked() && !this.missingSources.includes("systemAudio");
-      const mic = this.micToggle.getChecked() && !this.missingSources.includes("mic");
+      const mic = this.mic.isEnabled() && !this.missingSources.includes("mic");
       audioPill.textContent =
         system && mic ? "Audio y voz" : system ? "Con audio" : mic ? "Solo voz" : "Sin audio";
       audioPill.classList.toggle("off", !system && !mic);
@@ -968,17 +963,23 @@ export class Dashboard {
   }
 
   /**
-   * Actualiza la etiqueta de calidad del pie del escenario.
+   * Coloca la tarjeta del plan: al pie del menú o, en ventanas estrechas (donde
+   * el menú es una barra sin sitio), al final de la configuración.
    */
-  private updateQualityPill(): void {
-    this.updateClipBar();
-  }
+  private placePlanCard(): void {
+    const card = document.getElementById("planCard")!;
+    const place = (): void => {
+      if (matchesMedia(NARROW)) document.getElementById("configPanel")!.append(card);
+      else document.getElementById("sidebarTail")!.prepend(card);
+    };
+    place();
+    window.matchMedia?.(NARROW).addEventListener?.("change", place);
 
-  /**
-   * Actualiza la etiqueta de formato de la barra de estado.
-   */
-  private updateFormatPill(): void {
-    this.updateClipBar();
+    // Contraída solo muestra el tiempo: al pulsarla cuenta el resto.
+    card.addEventListener("click", (e) => {
+      const compact = this.appEl.classList.contains("collapsed") && !matchesMedia(NARROW);
+      if (compact && !isPro() && e.target !== this.upgradeBtn) this.openProModal();
+    });
   }
 
   /**
@@ -986,30 +987,30 @@ export class Dashboard {
    * @param {number} [liveRemaining] - Segundos restantes en vivo durante la grabación.
    */
   private updatePlanCard(liveRemaining?: number): void {
-    if (isPro()) {
-      this.planBadge.textContent = "Plan Pro";
-      this.planBadge.classList.add("pro");
-      renderDigits(this.planTimer, "∞");
-      this.planBarFill.style.width = "100%";
-      this.planNote.textContent = "Grabación ilimitada. ¡Gracias por tu apoyo!";
-      this.upgradeBtn.style.display = "none";
-      this.userPlan.textContent = "Plan Pro";
-      return;
-    }
-
-    const limit = getDailyLimitSeconds();
+    const pro = isPro();
     const remaining = liveRemaining ?? getRemainingSeconds();
+    const label = document.getElementById("planLabel")!;
 
-    this.planBadge.textContent = "Plan gratuito";
-    this.planBadge.classList.remove("pro");
+    // El CSS oculta con esta clase las marcas «Pro» de los ajustes.
+    this.appEl.classList.toggle("is-pro", pro);
+    this.planBadge.textContent = pro ? "Tu plan Pro" : "Tu plan gratuito";
     renderDigits(this.planTimer, formatClock(remaining));
-    this.planBarFill.style.width = `${Math.max(0, Math.min(100, (remaining / limit) * 100))}%`;
-    this.planNote.textContent =
-      remaining > 0
-        ? "3 minutos gratis al día. El crédito se renueva mañana."
-        : "Crédito agotado. Vuelve mañana o desbloquea Pro para grabar sin límites.";
-    this.upgradeBtn.style.display = "flex";
-    this.userPlan.textContent = "Plan gratuito";
+    label.textContent = pro ? "Grabación sin límite" : "Tiempo disponible hoy";
+    this.planBarFill.style.width = pro
+      ? "100%"
+      : `${Math.max(0, Math.min(100, (remaining / getDailyLimitSeconds()) * 100))}%`;
+    this.planNote.textContent = pro
+      ? "¡Gracias por tu apoyo!"
+      : remaining > 0
+        ? "Tu tiempo se renueva diariamente."
+        : "Ya lo has usado todo. Mañana se renueva.";
+    this.upgradeBtn.style.display = pro ? "none" : "flex";
+    this.userPlan.textContent = pro ? "Plan Pro" : "Plan gratuito";
+    document.getElementById("planCard")!.dataset.tip = pro
+      ? "Plan Pro"
+      : `Plan gratuito: te quedan ${formatClock(remaining)} hoy`;
+
+    if (this.stage === "ready") this.updateReadyMessage();
   }
 
   /**
@@ -1027,7 +1028,6 @@ export class Dashboard {
   private handleOrientationChange(orientation: "horizontal" | "vertical"): void {
     const isVertical = orientation === "vertical";
     this.videoStage.classList.toggle("vertical", isVertical);
-    this.panControl.style.display = isVertical && this.isRecording ? "block" : "none";
     this.updateClipBar();
   }
 
@@ -1053,23 +1053,23 @@ export class Dashboard {
       this.missingSources = [];
       this.releaseCurrentRecording();
       this.lockControls(true);
-      this.updateUIForStarting();
-
-      const creatorOn = this.creatorToggle.getChecked() && isPro();
+      this.setStage("starting");
 
       const config: RecordingConfig = {
+        surface: this.surfaceSelect.getValue() as CaptureSurface,
         orientation: this.orientationSelect.getValue() as "horizontal" | "vertical",
         resolution: this.resolutionSelect.getValue() as "1080" | "1440" | "2160",
         framerate: this.framerateSelect.getValue() as "30" | "60",
         bitrate: this.qualitySelect.getValue() as "8000000" | "16000000" | "30000000",
         includeAudio: this.audioToggle.getChecked(),
         format: this.formatSelect.getValue() as "mp4" | "webm",
-        // Modo creador (solo si está activo)
-        webcam: creatorOn && this.webcamToggle.getChecked(),
+        // Cámara y cuenta atrás, solo con Pro
+        webcam: this.webcamToggle.getChecked() && isPro(),
         webcamPosition: this.webcamPositionSelect.getValue() as WebcamPosition,
         webcamSize: this.webcamSizeSelect.getValue() as WebcamSize,
-        includeMic: this.micToggle.getChecked(),
-        countdown: creatorOn && this.countdownToggle.getChecked(),
+        includeMic: this.mic.isEnabled(),
+        micDeviceId: this.mic.getDeviceId(),
+        countdown: this.creatorToggle.getChecked() && isPro(),
       };
 
       // La cuenta atrás va después de elegir qué compartir y justo antes de
@@ -1099,14 +1099,22 @@ export class Dashboard {
     this.recordLimitSeconds = getRecordingLimitSeconds();
     this.limitReached = false;
     this.elapsedSeconds = 0;
-    this.recordStartTime = Date.now();
-    renderDigits(this.recLimitEl, formatClock(this.recordLimitSeconds));
-    this.recCounter.style.display = "inline-flex";
-    this.updateUIForRecording();
+    this.recordedBefore = 0;
+    this.segmentStart = Date.now();
+    this.setStage("recording");
     this.updateClipBar();
     // El grabador centra el enfoque al arrancar; se respeta el del deslizador.
     recorder.updatePanValue(parseFloat(this.panSlider.value) / 100);
     this.startTick();
+  }
+
+  /**
+   * Segundos grabados, sin contar las pausas.
+   * @returns {number} Duración del vídeo hasta ahora.
+   */
+  private getElapsedSeconds(): number {
+    if (this.stage === "paused") return this.recordedBefore;
+    return this.recordedBefore + (Date.now() - this.segmentStart) / 1000;
   }
 
   /**
@@ -1137,11 +1145,11 @@ export class Dashboard {
       <h2>${ICONS.info} Tienes una grabación sin guardar</h2>
       <p class="modal-sub">
         Si empiezas otra, la anterior se perderá. Vuelve atrás para descargarla o
-        guardarla en la biblioteca.
+        guardarla en Grabaciones.
       </p>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="keepRecordingBtn">Volver</button>
-        <button class="btn btn-primary" id="replaceRecordingBtn">Descartar y grabar</button>
+        <button class="btn btn-strong" id="replaceRecordingBtn">Descartar y grabar</button>
       </div>
     `;
     this.modalOverlay.style.display = "flex";
@@ -1169,8 +1177,7 @@ export class Dashboard {
       // la cuenta desde allí.
       const pageTitle = document.title;
       document.title = `${remaining}… ${pageTitle}`;
-      this.placeholderText.style.display = "none";
-      this.statusBadge.textContent = "Prepárate";
+      this.setStage("countdown");
       number.textContent = String(remaining);
       overlay.style.display = "flex";
 
@@ -1198,6 +1205,8 @@ export class Dashboard {
    */
   private async handleStopRecording(): Promise<void> {
     if (!this.isRecording) return;
+    this.elapsedSeconds = this.getElapsedSeconds();
+    this.setStage("processing");
     try {
       await recorder.stopRecording();
     } catch (error) {
@@ -1212,9 +1221,10 @@ export class Dashboard {
   private startTick(): void {
     this.stopTick();
     this.tickInterval = window.setInterval(() => {
-      this.elapsedSeconds = (Date.now() - this.recordStartTime) / 1000;
+      if (this.stage !== "recording") return;
+      this.elapsedSeconds = this.getElapsedSeconds();
       renderDigits(this.recTimer, formatTime(this.elapsedSeconds));
-      renderDigits(this.recElapsed, formatClock(this.elapsedSeconds));
+      document.title = `● ${formatClock(this.elapsedSeconds)} · ${this.pageTitle}`;
 
       if (!isPro()) {
         const remaining = Math.max(0, this.remainingAtStart - this.elapsedSeconds);
@@ -1247,7 +1257,8 @@ export class Dashboard {
     this.isRecording = false;
     this.stopTick();
     // Con la pestaña oculta el contador avanza a saltos: se recalcula al final.
-    this.elapsedSeconds = (Date.now() - this.recordStartTime) / 1000;
+    // Si se detuvo con el botón, ya se hizo al pulsarlo.
+    if (this.stage !== "processing") this.elapsedSeconds = this.getElapsedSeconds();
     this.currentRecording = result;
     this.currentDuration = this.elapsedSeconds;
     this.savedCurrentToLibrary = false;
@@ -1280,7 +1291,7 @@ export class Dashboard {
     }
     if (this.missingSources.includes("systemAudio")) {
       messages.push(
-        "El vídeo no incluye el audio del sistema, porque no se compartió. La próxima vez, activa <strong>Compartir audio</strong> en la ventana donde eliges qué grabar. Si no lo necesitas, apaga <strong>Incluir audio del sistema</strong>."
+        "El vídeo no incluye el audio del sistema, porque no se compartió. La próxima vez, activa <strong>Compartir audio</strong> en la ventana donde eliges qué grabar. Si no lo necesitas, apaga <strong>Audio del sistema</strong>."
       );
     }
 
@@ -1314,31 +1325,19 @@ export class Dashboard {
    * @param {RecordingResult} result - Resultado.
    */
   private showResult(result: RecordingResult): void {
-    this.appEl.classList.remove("recording");
-    document.querySelector(".rec-dot")?.classList.remove("live");
-    this.previewVideo.style.display = "none";
-    this.liveIndicator.style.display = "none";
-    this.recCounter.style.display = "none";
     this.resultVideo.src = result.url;
-    this.resultVideo.style.display = "block";
-    this.panControl.style.display = "none";
-
+    this.resultVideo.controls = false;
     this.downloadLink.href = result.url;
     this.downloadLink.download = result.filename;
-    this.actionFooter.style.display = "grid";
-    this.stopBtn.style.display = "none";
-    this.startBtn.style.display = "flex";
-    this.statusBadge.classList.remove("active");
-    this.statusBadge.textContent = "Captura finalizada";
-
     this.saveLibraryBtn.disabled = false;
-    this.saveLibraryBtn.innerHTML = `${ICONS.save} Guardar en biblioteca`;
+    this.saveLibraryBtn.innerHTML = `${ICONS.save} Guardar`;
+    document.getElementById("completionMeta")!.textContent =
+      `${formatClock(this.elapsedSeconds)} · ${formatFileSize(result.blob.size)} · ${result.ext.toUpperCase()}`;
+    renderDigits(this.recTimer, formatTime(this.elapsedSeconds));
+    this.setStage("done");
 
     const used = recorder.getLastFormat();
-    if (used) {
-      this.formatPill.textContent = used.ext.toUpperCase();
-      if (used.fellBack) this.updateFormatInfo();
-    }
+    if (used?.fellBack) this.updateFormatInfo();
   }
 
   /**
@@ -1362,14 +1361,18 @@ export class Dashboard {
       });
 
       this.savedCurrentToLibrary = true;
-      this.saveLibraryBtn.innerHTML = `<span class="pop">${ICONS.check}</span> Guardado`;
+      this.saveLibraryBtn.innerHTML = `<span class="pop">${ICONS.check}</span> Guardada`;
+      showToast("Guardada en Grabaciones.", {
+        label: "Ver",
+        onClick: () => this.switchView("library"),
+      });
     } catch (error) {
       console.error("No se pudo guardar en la biblioteca:", error);
       this.saveLibraryBtn.disabled = false;
-      this.saveLibraryBtn.innerHTML = `${ICONS.save} Guardar en biblioteca`;
+      this.saveLibraryBtn.innerHTML = `${ICONS.save} Guardar`;
       this.showAlertModal(
         "No se pudo guardar",
-        "Parece que no hay espacio suficiente en el navegador. Descarga el vídeo o elimina grabaciones antiguas de la biblioteca e inténtalo de nuevo."
+        "Parece que no hay espacio suficiente en el navegador. Descarga el vídeo o elimina grabaciones antiguas e inténtalo de nuevo."
       );
     }
   }
@@ -1387,12 +1390,12 @@ export class Dashboard {
     this.modalBox.innerHTML = `
       <h2>${ICONS.trash} Descartar grabación</h2>
       <p class="modal-sub">
-        No la has descargado ni guardado en la biblioteca. Si la descartas, no se podrá
+        No la has descargado ni guardado en Grabaciones. Si la descartas, no se podrá
         recuperar.
       </p>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="cancelDiscardBtn">Volver</button>
-        <button class="btn btn-primary" id="confirmDiscardBtn">Descartar</button>
+        <button class="btn btn-strong" id="confirmDiscardBtn">Descartar</button>
       </div>
     `;
     this.modalOverlay.style.display = "flex";
@@ -1424,91 +1427,114 @@ export class Dashboard {
     this.qualitySelect.setDisabled(locked);
     this.audioToggle.setDisabled(locked || !canCaptureSystemAudio());
 
-    // Los ajustes del modo creador tampoco deben cambiarse a mitad de captura.
+    this.surfaceSelect.setDisabled(locked);
     this.creatorToggle.setDisabled(locked);
     this.webcamToggle.setDisabled(locked);
-    this.micToggle.setDisabled(locked);
-    this.countdownToggle.setDisabled(locked);
-    const webcamOn = this.webcamToggle.getChecked();
-    this.webcamPositionSelect.setDisabled(locked || !webcamOn);
-    this.webcamSizeSelect.setDisabled(locked || !webcamOn);
+    this.webcamPositionSelect.setDisabled(locked);
+    this.webcamSizeSelect.setDisabled(locked);
+    this.mic.setDisabled(locked);
   }
 
   /**
-   * Prepara la interfaz mientras el usuario elige qué compartir.
+   * Cambia toda el área de captura al momento indicado de la grabación.
+   *
+   * Es el único sitio que decide qué se ve en cada uno.
+   *
+   * @param {Stage} stage - Momento de la grabación.
    */
-  private updateUIForStarting(): void {
-    this.resetUI();
-    this.startBtn.disabled = true;
-    (this.placeholderText as HTMLButtonElement).disabled = true;
-    this.statusBadge.textContent = "Elige qué compartir";
-  }
+  private setStage(stage: Stage): void {
+    const entering = stage !== this.stage;
+    this.stage = stage;
+    this.stageCard.dataset.stage = stage;
+    this.statusBadge.textContent = STAGE_STATUS[stage];
 
-  /**
-   * Prepara la interfaz para el estado "grabando".
-   */
-  private updateUIForRecording(): void {
-    this.startBtn.disabled = false;
-    (this.placeholderText as HTMLButtonElement).disabled = false;
-    this.placeholderText.style.display = "none";
-    this.resultVideo.style.display = "none";
-    this.previewVideo.style.display = "block";
-    this.liveIndicator.style.display = "flex";
-    this.startBtn.style.display = "none";
-    this.stopBtn.style.display = "flex";
-    this.actionFooter.style.display = "none";
-    renderDigits(this.recTimer, "00:00:00");
-    renderDigits(this.recElapsed, "00:00");
-    this.statusBadge.classList.add("active");
-    this.statusBadge.innerHTML = '<span class="pulse-dot"></span> Grabando';
-    // Detiene los adornos: los recursos del equipo son para el vídeo.
-    this.appEl.classList.add("recording");
-    // El punto del título solo se enciende en rojo cuando se está grabando.
-    document.querySelector(".rec-dot")?.classList.add("live");
+    const show = (element: HTMLElement, visible: boolean, display = "flex"): void => {
+      element.style.display = visible ? display : "none";
+    };
+    const live = stage === "recording" || stage === "paused" || stage === "processing";
+    const done = stage === "done";
 
-    const limitLabel = document.getElementById("clipLimitLabel");
-    if (limitLabel) {
-      limitLabel.textContent = Number.isFinite(this.recordLimitSeconds)
+    // Escenario
+    show(this.placeholderText, stage === "ready" || stage === "starting");
+    show(this.previewVideo, live || stage === "countdown", "block");
+    show(this.resultVideo, done, "block");
+    show(this.completion, done);
+    const isVertical = this.orientationSelect.getValue() === "vertical";
+    this.videoStage.classList.toggle("vertical", isVertical);
+    show(this.panControl, isVertical && live, "block");
+
+    // Barra inferior: un botón principal que se convierte en pausar y finalizar
+    show(this.startBtn, !live);
+    this.startBtn.disabled = stage === "starting" || stage === "countdown";
+    this.startBtn.classList.toggle("loading", this.startBtn.disabled);
+    document.getElementById("startLabel")!.textContent = done
+      ? "Grabar nuevamente"
+      : stage === "starting"
+        ? "Esperando…"
+        : "Iniciar grabación";
+    show(this.pauseBtn, stage === "recording" || stage === "paused");
+    this.pauseBtn.innerHTML =
+      stage === "paused" ? `${ICONS.play} Reanudar` : `${ICONS.pause} Pausar`;
+    show(this.stopBtn, live);
+    this.stopBtn.disabled = stage === "processing";
+    show(this.actionFooter, done, "grid");
+    show(document.getElementById("clipSpecs")!, !done);
+    document.getElementById("clipLimitLabel")!.textContent = !live
+      ? "Duración"
+      : Number.isFinite(this.recordLimitSeconds)
         ? `Máximo ${formatClock(this.recordLimitSeconds)}`
         : "Sin límite";
-    }
 
-    const isVertical = this.orientationSelect.getValue() === "vertical";
-    this.panControl.style.display = isVertical ? "block" : "none";
-    this.videoStage.classList.toggle("vertical", isVertical);
+    // Detiene los adornos al grabar: los recursos del equipo son para el vídeo.
+    this.appEl.classList.toggle("recording", live);
+    document.title = stage === "paused" ? `En pausa · ${this.pageTitle}` : this.pageTitle;
+
+    if (stage === "ready" || stage === "starting") this.updateReadyMessage();
+    if (entering) this.syncDevices();
   }
 
   /**
-   * Restaura la interfaz al estado inicial.
+   * Explica el siguiente paso según la fuente elegida y el tiempo disponible.
+   */
+  private updateReadyMessage(): void {
+    const surface = CAPTURE_SURFACES.find(({ value }) => value === this.surfaceSelect.getValue())!;
+    const audio = this.audioToggle.getChecked();
+    document.getElementById("surfaceHint")!.textContent =
+      surface.value === "window" && audio
+        ? "El navegador puede no ofrecer el sonido de una ventana. Si lo necesitas, elige Pestaña."
+        : "";
+
+    let title = "Todo listo para grabar";
+    let hint = `Pulsa «Iniciar grabación» y elige ${surface.target}.${
+      audio ? " Para que tenga sonido, activa «Compartir audio» en esa misma ventana." : ""
+    }`;
+    if (this.stage === "starting") {
+      title = "Elige qué compartir";
+      hint = "El navegador ha abierto una ventana con tus opciones.";
+    } else if (!canRecord()) {
+      title = "Has usado tus 3 minutos de hoy";
+      hint = "Tu tiempo se renueva mañana. Con Pro puedes grabar sin límite.";
+    }
+
+    if (this.stage === "ready") {
+      this.statusBadge.textContent = canRecord() ? STAGE_STATUS.ready : "Sin tiempo hoy";
+    }
+    this.stageCard.classList.toggle("no-credit", !canRecord());
+    document.getElementById("placeholderIcon")!.innerHTML = ICONS[surface.icon];
+    document.getElementById("placeholderTitle")!.textContent = title;
+    document.getElementById("placeholderHint")!.textContent = hint;
+  }
+
+  /**
+   * Vuelve al estado inicial, listo para grabar.
    */
   private resetUI(): void {
-    // El marcador es un botón con maquetación flex: "block" lo descuadraría.
-    this.placeholderText.style.display = "flex";
-    this.startBtn.disabled = false;
-    (this.placeholderText as HTMLButtonElement).disabled = false;
-    document.querySelector(".rec-dot")?.classList.remove("live");
-    this.appEl.classList.remove("recording");
-    const limitLabel = document.getElementById("clipLimitLabel");
-    if (limitLabel) limitLabel.textContent = "Duración";
-    this.previewVideo.style.display = "none";
-    this.resultVideo.style.display = "none";
-    this.liveIndicator.style.display = "none";
-    this.recCounter.style.display = "none";
-    this.stopBtn.style.display = "none";
-    this.actionFooter.style.display = "none";
-    this.startBtn.style.display = "flex";
-    this.panControl.style.display = "none";
-    renderDigits(this.recTimer, "00:00:00");
-    this.statusBadge.classList.remove("active");
-    this.statusBadge.textContent = "En espera";
-    this.missingSources = [];
-    this.updateClipBar();
-
-    const isVertical = this.orientationSelect.getValue() === "vertical";
-    this.videoStage.classList.toggle("vertical", isVertical);
-
     this.previewVideo.srcObject = null;
     this.resultVideo.removeAttribute("src");
+    this.missingSources = [];
+    renderDigits(this.recTimer, "00:00:00");
+    this.setStage("ready");
+    this.updateClipBar();
   }
 
   /**
@@ -1550,6 +1576,7 @@ export class Dashboard {
       warning.innerHTML = library.isPersistent
         ? "Tus grabaciones se guardan <strong>en este navegador</strong> y siguen aquí aunque cierres la página. No se suben a ningún servidor, así que <strong>no estarán en otros dispositivos</strong>: descarga lo importante para tenerlo a salvo."
         : "Este navegador no permite guardar grabaciones de forma permanente, así que <strong>se perderán al recargar la página</strong>. Descarga lo que quieras conservar.";
+      warning.classList.toggle("info", library.isPersistent);
       warning.style.display = "block";
     }
 
@@ -1559,9 +1586,13 @@ export class Dashboard {
       grid.innerHTML = `
         <div class="empty-state">
           <div class="empty-state-icon">${ICONS.film}</div>
-          Aún no hay grabaciones aquí.<br />
-          Graba algo y pulsa "Guardar en biblioteca" para verlo en esta pantalla.
+          <h3 class="empty-state-title">Aquí verás tus grabaciones</h3>
+          <p>Cuando termines una, pulsa «Guardar» para tenerla siempre a mano.</p>
+          <button class="btn btn-primary" id="emptyRecordBtn">Hacer mi primera grabación</button>
         </div>`;
+      document
+        .getElementById("emptyRecordBtn")!
+        .addEventListener("click", () => this.switchView("dashboard"));
       return;
     }
 
@@ -1578,26 +1609,32 @@ export class Dashboard {
     card.className = "gallery-item";
     card.dataset.id = item.id;
 
-    const time = item.createdAt.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+    const date = item.createdAt.toLocaleString("es", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
     const isRenaming = this.renamingId === item.id;
 
     card.innerHTML = `
-      <div class="gallery-thumb" title="Reproducir">
+      <button class="gallery-thumb" type="button" aria-label="Reproducir ${escapeHtml(item.filename)}">
         <video src="${item.url}#t=0.1" preload="metadata" muted playsinline></video>
-        <div class="gallery-play">${ICONS.play}</div>
+        <span class="gallery-play">${ICONS.play}</span>
         <span class="gallery-duration">${formatClock(item.durationSeconds)}</span>
-      </div>
+      </button>
       <div class="gallery-body">
         ${
           isRenaming
             ? `<input class="gallery-name-input" type="text" value="${escapeHtml(item.filename)}" />`
             : `<div class="gallery-name">${escapeHtml(item.filename)}</div>`
         }
-        <div class="gallery-meta">${formatFileSize(item.size)} · ${time}</div>
+        <div class="gallery-meta">${date} · ${formatFileSize(item.size)}</div>
         <div class="gallery-actions">
-          <a class="icon-btn" href="${item.url}" download="${escapeHtml(item.filename)}" title="Descargar" aria-label="Descargar">${ICONS.download}</a>
-          <button class="icon-btn" data-action="rename" title="Cambiar nombre" aria-label="Cambiar nombre">${ICONS.edit}</button>
-          <button class="icon-btn danger" data-action="delete" title="Eliminar" aria-label="Eliminar">${ICONS.trash}</button>
+          <a class="icon-btn" href="${item.url}" download="${escapeHtml(item.filename)}" data-tip="Descargar" aria-label="Descargar">${ICONS.download}</a>
+          <button class="icon-btn" data-action="rename" data-tip="Cambiar nombre" aria-label="Cambiar nombre">${ICONS.edit}</button>
+          <button class="icon-btn danger" data-action="delete" data-tip="Eliminar" aria-label="Eliminar">${ICONS.trash}</button>
         </div>
       </div>
     `;
@@ -1674,7 +1711,7 @@ export class Dashboard {
       </p>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="cancelDeleteBtn">Cancelar</button>
-        <button class="btn btn-primary" id="confirmDeleteBtn">Eliminar</button>
+        <button class="btn btn-strong" id="confirmDeleteBtn">Eliminar</button>
       </div>
     `;
     this.modalOverlay.style.display = "flex";
@@ -1682,6 +1719,7 @@ export class Dashboard {
     document.getElementById("cancelDeleteBtn")!.addEventListener("click", () => this.closeModal());
     document.getElementById("confirmDeleteBtn")!.addEventListener("click", () => {
       void library.remove(item.id);
+      showToast("Grabación eliminada.");
       this.closeModal();
     });
   }
@@ -1694,14 +1732,14 @@ export class Dashboard {
 
     this.modalBox.classList.remove("modal-wide");
     this.modalBox.innerHTML = `
-      <h2>${ICONS.trash} Vaciar biblioteca</h2>
+      <h2>${ICONS.trash} Eliminar todas</h2>
       <p class="modal-sub">
         Se eliminarán las <strong>${library.count()}</strong> grabaciones guardadas.
         Esta acción no se puede deshacer.
       </p>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="cancelClearBtn">Cancelar</button>
-        <button class="btn btn-primary" id="confirmClearBtn">Vaciar</button>
+        <button class="btn btn-strong" id="confirmClearBtn">Eliminar todas</button>
       </div>
     `;
     this.modalOverlay.style.display = "flex";
@@ -1799,12 +1837,6 @@ export class Dashboard {
       logout.innerHTML = `${ICONS.logout} Quitar Pro de este navegador`;
       logout.addEventListener("click", () => this.confirmLogoutPro());
       actions.appendChild(logout);
-    } else {
-      const upgrade = document.createElement("button");
-      upgrade.className = "btn btn-pro";
-      upgrade.innerHTML = `${ICONS.sparkles} Desbloquear Pro`;
-      upgrade.addEventListener("click", () => this.openProModal());
-      actions.appendChild(upgrade);
     }
 
     // Estadísticas
@@ -1879,7 +1911,7 @@ export class Dashboard {
       <div class="modal-error" id="logoutError"></div>
       <div class="modal-actions">
         <button class="btn btn-secondary" id="cancelLogoutBtn">Cancelar</button>
-        <button class="btn btn-primary" id="confirmLogoutBtn">Quitar Pro</button>
+        <button class="btn btn-strong" id="confirmLogoutBtn">Quitar Pro</button>
       </div>
     `;
     this.modalOverlay.style.display = "flex";
@@ -1905,17 +1937,16 @@ export class Dashboard {
   private refreshPlanUI(): void {
     const pro = isPro();
     this.refreshProGating();
-    this.updateQualityPill();
+    this.updateClipBar();
     this.updatePlanCard();
     this.updateUserChip();
 
-    const badge = document.getElementById("creatorProBadge");
-    if (badge) badge.style.display = pro ? "none" : "inline-flex";
-    if (!pro) this.creatorToggle.setChecked(false);
-    // Ofrecer Pro a quien acaba de activarlo no tiene sentido.
-    const banner = document.getElementById("heroBanner");
-    if (banner && pro) banner.style.display = "none";
-    this.updateCreatorOptions();
+    if (!pro) {
+      this.creatorToggle.setChecked(false);
+      this.webcamToggle.setChecked(false);
+      this.camera.stop();
+    }
+    this.updateWebcamOptions();
 
     if (this.currentView === "profile") this.renderProfile();
     if (this.currentView === "settings") this.renderSettings();
@@ -2007,12 +2038,6 @@ export class Dashboard {
       disable.textContent = "Quitar Pro de este navegador";
       disable.addEventListener("click", () => this.confirmLogoutPro());
       actions.appendChild(disable);
-    } else {
-      const upgrade = document.createElement("button");
-      upgrade.className = "btn btn-pro";
-      upgrade.textContent = "Desbloquear Pro";
-      upgrade.addEventListener("click", () => this.openProModal());
-      actions.appendChild(upgrade);
     }
   }
 
@@ -2066,7 +2091,7 @@ export class Dashboard {
   private openProModal(
     limitHit = false,
     blockedSetting?: GatedSetting,
-    blockedFeature?: "creator"
+    blockedFeature?: "creator" | "camera"
   ): void {
     this.modalBox.classList.remove("modal-wide");
     const features = PRO.features.map((f) => `<li>${f}</li>`).join("");
@@ -2078,13 +2103,15 @@ export class Dashboard {
       bitrate: "ese bitrate",
     };
 
-    let subtitle = "Desbloquea todo el potencial de SCREENREC.";
+    let subtitle = "Graba sin límites de tiempo ni de calidad.";
     if (limitHit) {
       subtitle = "Has usado los 3 minutos gratis de hoy. Desbloquea Pro para grabar sin límites.";
     } else if (blockedSetting) {
       subtitle = `Para grabar con ${settingNames[blockedSetting]} necesitas el plan Pro.`;
     } else if (blockedFeature === "creator") {
-      subtitle = "El modo creador (tu cámara en círculo y cuenta atrás) es una función Pro.";
+      subtitle = "El modo creador, con cuenta atrás al empezar, es una función Pro.";
+    } else if (blockedFeature === "camera") {
+      subtitle = "Mostrar tu cámara sobre el vídeo es una función Pro.";
     }
 
     this.modalBox.innerHTML = `

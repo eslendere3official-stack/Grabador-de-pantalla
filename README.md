@@ -12,20 +12,23 @@
 
 ### ✨ Características Principales
 
+- **🪟 Fuente de Captura**: Pantalla, ventana o pestaña. El navegador abre su selector en esa sección y siempre pide confirmarlo.
+- **⏸️ Pausa**: El tiempo en pausa no se graba ni se descuenta del plan gratuito.
 - **🎯 Orientación Dual**: Horizontal (16:9) para YouTube o Vertical (9:16) para Reels/TikTok.
 - **📏 Resolución Escalonada**: 1080p (Full HD), 1440p (2K), 2160p (4K).
 - **⚡ Tasa de Fotogramas**: 30 FPS (estándar) o 60 FPS (ultra fluido).
-- **🎚️ Bitrate Ajustable**: 8 Mbps (Alta), 16 Mbps (Extrema), 30 Mbps (Sin Pérdidas).
+- **🎚️ Bitrate Ajustable**: 8 Mbps (Alta), 16 Mbps (Muy alta), 30 Mbps (Máxima).
 - **🎬 Formatos de Salida**: MP4 (H.264) o WebM (VP9/VP8) con **fallback inteligente**.
 - **🔊 Audio del Sistema**: Opción para incluir o excluir el audio de la pestaña (solo en Chrome, Edge y similares).
-- **🎙️ Micrófono**: Narra con tu voz, mezclada con el audio del sistema.
+- **🎙️ Micrófono**: Narra con tu voz, mezclada con el audio del sistema, con selector de dispositivo y medidor de nivel.
 - **🖥️ Vista Previa en Vivo**: Visualización en tiempo real de lo que se está grabando.
 - **🎞️ Reproductor Integrado**: Revisa el video antes de descargarlo.
 - **💾 Gestión de Archivos**: Descargar o descartar el video con nombre automático.
-- **🧑‍🏫 Modo creador (Pro)**: Tu cámara en círculo y cuenta atrás.
-- **📚 Biblioteca local**: Las grabaciones se guardan en el navegador; no se suben a ningún servidor.
+- **📷 Cámara (Pro)**: Tu imagen en círculo sobre el vídeo, con posición y tamaño a elegir.
+- **🧑‍🏫 Modo creador (Pro)**: Cuenta atrás antes de grabar.
+- **📚 Grabaciones**: Las grabaciones se guardan en el navegador; no se suben a ningún servidor.
 - **🔒 Bloqueo de Controles**: Evita cambios accidentales durante la grabación.
-- **🌗 Modo claro y oscuro**: Sigue al sistema o se elige en el menú y en Ajustes.
+- **🌗 Modo claro y oscuro**: Oscuro por defecto; se cambia en el menú o en Ajustes, donde también puede seguir al sistema.
 - **📱 Diseño Responsive**: Se adapta al tamaño de la ventana. Grabar requiere un ordenador; en el móvil se muestra una pantalla para enviarse el enlace.
 
 ---
@@ -41,20 +44,24 @@
 ### Instalación Local
 
 1. **Clonar el repositorio**:
+
    ```bash
    git clone https://github.com/eslendere3official-stack/Grabador-de-pantalla.git
    cd Grabador-de-pantalla
    ```
 
 2. **Instalar dependencias**:
+
    ```bash
    npm install
    ```
 
 3. **Iniciar el servidor de desarrollo**:
+
    ```bash
    npm run dev
    ```
+
    > La aplicación se abrirá automáticamente en `http://localhost:5173`.
 
 4. **Build para producción**:
@@ -104,7 +111,7 @@ Las pruebas (`*.test.ts`) están junto al código que comprueban.
 ## 🛠️ Tecnologías Utilizadas
 
 | Tecnología | Uso                              |
-|------------|----------------------------------|
+| ---------- | -------------------------------- |
 | TypeScript | Lenguaje principal               |
 | Vite       | Bundler y servidor de desarrollo |
 | Vitest     | Pruebas                          |
@@ -183,7 +190,6 @@ Si encuentras un error o tienes una sugerencia, abre un **Issue** en el reposito
 - [ ] **Exportación a Google Drive/Dropbox**.
 - [ ] **Subtítulos automáticos** (usando Web Speech API).
 - [ ] **Filtros de video** (brillo, contraste, etc.).
-
 
 ---
 
