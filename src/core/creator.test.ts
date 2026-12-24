@@ -29,6 +29,8 @@ function fakeCtx(): CanvasRenderingContext2D & {
     fill: vi.fn(),
     stroke: vi.fn(),
     clearRect: vi.fn(),
+    fillRect: vi.fn(),
+    createRadialGradient: () => ({ addColorStop: vi.fn() }),
     arc: (x: number, y: number, r: number) => {
       arcCalls.push([x, y, r]);
     },

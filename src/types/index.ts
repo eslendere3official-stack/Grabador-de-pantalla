@@ -13,21 +13,30 @@ export interface RecordingConfig {
   framerate: Framerate;
   bitrate: Bitrate;
   includeAudio: boolean;
+  /** Tipo de superficie que se propone en la ventana del navegador. */
+  surface?: CaptureSurface;
   /** Formato preferido de salida. Si el navegador no lo soporta, se hace fallback. */
   format: VideoFormat;
 
   // ===== Modo creador de contenido =====
   /** Superpone la webcam en un círculo sobre la grabación. */
   webcam: boolean;
+  /** Cámara ya encendida. El grabador pasa a ser su dueño y la apaga al terminar. */
+  webcamStream?: MediaStream;
   /** Esquina donde se coloca el círculo de la webcam. */
   webcamPosition: WebcamPosition;
   /** Tamaño del círculo de la webcam, relativo al vídeo. */
   webcamSize: WebcamSize;
   /** Graba también el micrófono (para narrar). */
   includeMic: boolean;
+  /** Micrófono elegido. Sin valor, el predeterminado del sistema. */
+  micDeviceId?: string;
   /** Segundos de cuenta atrás antes de empezar a grabar. */
   countdown: boolean;
 }
+
+// Valores de `displaySurface` en getDisplayMedia
+export type CaptureSurface = "monitor" | "window" | "browser";
 
 export type WebcamPosition = "bottom-left" | "bottom-right" | "top-left" | "top-right";
 export type WebcamSize = "small" | "medium" | "large";

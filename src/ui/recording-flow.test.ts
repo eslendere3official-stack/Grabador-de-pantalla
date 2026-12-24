@@ -30,6 +30,7 @@ function fakeStream(withAudio = false): MediaStream {
 }
 
 let getDisplayMedia: ReturnType<typeof vi.fn>;
+let recorders: { state: string }[] = [];
 let getUserMedia: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -40,10 +41,20 @@ beforeEach(() => {
   getUserMedia = vi.fn().mockImplementation(async () => fakeStream());
   vi.stubGlobal("navigator", { mediaDevices: { getDisplayMedia, getUserMedia } });
 
+  recorders = [];
   class FakeRecorder {
+    constructor() {
+      recorders.push(this);
+    }
     public state = "recording";
     public onstop: (() => void) | null = null;
     public start = vi.fn();
+    public pause(): void {
+      this.state = "paused";
+    }
+    public resume(): void {
+      this.state = "recording";
+    }
     public stop(): void {
       this.state = "inactive";
       this.onstop?.();
@@ -62,7 +73,19 @@ beforeEach(() => {
 
   const canvas = HTMLCanvasElement.prototype as unknown as Record<string, unknown>;
   canvas.captureStream = vi.fn(() => fakeStream());
-  canvas.getContext = vi.fn(() => ({ drawImage: vi.fn(), clearRect: vi.fn() }));
+  canvas.getContext = vi.fn(() => ({
+    drawImage: vi.fn(),
+    clearRect: vi.fn(),
+    fillRect: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    beginPath: vi.fn(),
+    closePath: vi.fn(),
+    arc: vi.fn(),
+    clip: vi.fn(),
+    stroke: vi.fn(),
+    createRadialGradient: () => ({ addColorStop: vi.fn() }),
+  }));
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", {
     value: 1920,
@@ -106,12 +129,160 @@ describe("Flujo de grabación", () => {
     expect(getUsedSeconds()).toBe(5);
   });
 
+  it("la pausa no cuenta en la duración ni gasta crédito", async () => {
+    new Dashboard();
+    el("startBtn").click();
+    await flush();
+    await flush(5000);
+
+    el("pauseBtn").click();
+    expect(recorders[0].state).toBe("paused");
+    expect(el("statusBadge").textContent).toBe("En pausa");
+    expect(el("pauseBtn").textContent).toContain("Reanudar");
+    await flush(60_000);
+    expect(el("recTimer").textContent).toBe("00:00:05");
+
+    el("pauseBtn").click();
+    expect(recorders[0].state).toBe("recording");
+    await flush(3000);
+    el("stopBtn").click();
+    await flush();
+
+    expect(getUsedSeconds()).toBe(8);
+    expect(el("completionMeta").textContent).toContain("00:08");
+  });
+
+  it("se puede finalizar estando en pausa", async () => {
+    new Dashboard();
+    el("startBtn").click();
+    await flush();
+    await flush(4000);
+    el("pauseBtn").click();
+    await flush(10_000);
+    el("stopBtn").click();
+    await flush();
+
+    expect(el("stageCard").dataset.stage).toBe("done");
+    expect(getUsedSeconds()).toBe(4);
+  });
+
+  it("propone al navegador la fuente elegida", async () => {
+    new Dashboard();
+    el("surface-window").click();
+    el("startBtn").click();
+    await flush();
+
+    expect(getDisplayMedia.mock.calls[0][0].video).toMatchObject({ displaySurface: "window" });
+  });
+
+  it("al terminar muestra el resumen y deja ver el vídeo", async () => {
+    getDisplayMedia.mockImplementation(async () => fakeStream(true));
+    new Dashboard();
+    el("startBtn").click();
+    await flush();
+    await flush(2000);
+    el("stopBtn").click();
+    await flush();
+
+    expect(el("completion").style.display).not.toBe("none");
+    el("viewBtn").click();
+    expect(el("completion").style.display).toBe("none");
+  });
+
+  it("la cámara es Pro y no se enciende en el plan gratuito", async () => {
+    new Dashboard();
+    el("webcamOverlay").click();
+    await flush();
+
+    expect(el<HTMLInputElement>("webcamOverlay").checked).toBe(false);
+    expect(getUserMedia).not.toHaveBeenCalled();
+    expect(el("modalOverlay").style.display).toBe("flex");
+  });
+
+  describe("con cámara", () => {
+    const camera = (): MediaStream => {
+      const stream = fakeStream() as MediaStream & { clone: () => MediaStream };
+      stream.clone = vi.fn(() => fakeStream());
+      return stream;
+    };
+
+    beforeEach(() => {
+      saveLicense({ key: "K", activationId: null, checkedAt: Date.now() });
+      getUserMedia.mockImplementation(async () => camera());
+      new Dashboard();
+    });
+
+    it("se ve antes de grabar y se graba sin volver a abrirla", async () => {
+      el("webcamOverlay").click();
+      await flush();
+      expect(el("cameraPreview").style.display).toBe("block");
+
+      el("startBtn").click();
+      await flush(1000);
+      expect(el("cameraPreview").style.display).toBe("none");
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    });
+
+    it("vuelve a verse al terminar, hasta que se reproduce el vídeo", async () => {
+      el("webcamOverlay").click();
+      await flush();
+      el("startBtn").click();
+      await flush(2000);
+      el("stopBtn").click();
+      await flush();
+      expect(el("cameraPreview").style.display).toBe("block");
+
+      el("viewBtn").click();
+      expect(el("cameraPreview").style.display).toBe("none");
+    });
+
+    it("avisa mientras se enciende y no la abre dos veces", async () => {
+      let open!: (stream: MediaStream) => void;
+      getUserMedia.mockImplementation(() => new Promise((r) => (open = r)));
+      el("webcamOverlay").click();
+      expect(el("webcamStatus").textContent).toContain("Encendiendo");
+      document.querySelector<HTMLElement>('[data-view="dashboard"]')!.click();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+      open(camera());
+      await flush();
+      expect(el("webcamStatus").textContent).toBe("");
+      expect(el("cameraPreview").style.display).toBe("block");
+    });
+
+    it("pide 30 FPS a la cámara", async () => {
+      el("webcamOverlay").click();
+      await flush();
+      expect(getUserMedia.mock.calls[0][0].video.frameRate).toEqual({ ideal: 30 });
+    });
+  });
+
+  it("graba con el micrófono elegido", async () => {
+    const devices = ["a", "b"].map((id) => ({ kind: "audioinput", deviceId: id, label: id }));
+    vi.stubGlobal("navigator", {
+      mediaDevices: { getDisplayMedia, getUserMedia, enumerateDevices: async () => devices },
+    });
+    new Dashboard();
+    el("includeMic").click();
+    await flush();
+    const select = el<HTMLSelectElement>("micDeviceSelect");
+    expect(select.options.length).toBe(3);
+    select.value = "b";
+    select.dispatchEvent(new Event("change"));
+    await flush();
+    getUserMedia.mockClear();
+
+    el("startBtn").click();
+    await flush(1000);
+    expect(getUserMedia.mock.calls[0][0].audio).toMatchObject({ deviceId: { ideal: "b" } });
+  });
+
   it("detiene la grabación gratuita a los 3 minutos", async () => {
     new Dashboard();
     el("startBtn").click();
     await flush(181_000);
 
-    expect(el("statusBadge").textContent).toBe("Captura finalizada");
+    expect(el("statusBadge").textContent).toBe("Grabación completada");
     expect(getUsedSeconds()).toBe(180);
   });
 
@@ -126,7 +297,7 @@ describe("Flujo de grabación", () => {
 
     expect(el("modalOverlay").style.display).not.toBe("flex");
     expect(el<HTMLButtonElement>("startBtn").disabled).toBe(false);
-    expect(el("statusBadge").textContent).toBe("En espera");
+    expect(el("statusBadge").textContent).toBe("Listo");
   });
 
   it("avisa y apaga el micrófono si se deniega el permiso al activarlo", async () => {
@@ -256,7 +427,7 @@ describe("Flujo de grabación", () => {
       (stream.getVideoTracks()[0] as { readyState: string }).readyState = "ended";
       await flush(3100);
 
-      expect(el("statusBadge").textContent).toBe("En espera");
+      expect(el("statusBadge").textContent).toBe("Listo");
       expect(el<HTMLButtonElement>("startBtn").disabled).toBe(false);
     });
   });

@@ -63,7 +63,7 @@ describe("Compra de Pro", () => {
     expect(isPro()).toBe(true);
     expect(el("modalBox").textContent).toContain("Pro activado");
     expect(el("userName").textContent).toBe("Cuenta Pro");
-    expect(el("heroBanner").style.display).toBe("none");
+    expect(el("upgradeBtn").style.display).toBe("none");
   });
 
   it("explica por qué no se activa una clave rechazada", async () => {

@@ -3,6 +3,7 @@
  */
 
 import { initDashboard } from "@/ui";
+import "@fontsource-variable/urbanist";
 import "@/styles/main.css";
 
 // Inicializar la aplicación

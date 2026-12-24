@@ -69,9 +69,11 @@ describe("Estructura adaptable", () => {
     expect(mediaBlock("max-width: 1024px")).toMatch(/body \{\s*overflow: auto/);
   });
 
-  it("apila las columnas en tablet y móvil", () => {
+  it("apila la vista previa y los ajustes en tablet y móvil", () => {
     const tablet = mediaBlock("max-width: 1024px");
-    expect(tablet).toMatch(/flex-direction: column/);
+    expect(tablet).toMatch(/\.main \{[^}]*grid-area: 1 \/ 2/s);
+    expect(tablet).toMatch(/\.config-panel \{[^}]*grid-area: 2 \/ 2/s);
+    expect(mediaBlock("max-width: 680px")).toMatch(/flex-direction: column/);
     expect(tablet).toMatch(/min-height: 100vh/);
   });
 
@@ -178,7 +180,7 @@ describe("Alineación de los paneles", () => {
 
     // Misma sangría horizontal en cabecera y cuerpo: bordes exactos.
     const horizontal = (rule: string): string =>
-      rule.match(/padding: *[\d.]+px +([\d.]+px)/)?.[1] ?? "";
+      rule.match(/padding: *[\d.]+(?:px)? +([\d.]+px)/)?.[1] ?? "";
     expect(horizontal(head)).toBe(horizontal(body));
     expect(horizontal(head)).not.toBe("");
   });

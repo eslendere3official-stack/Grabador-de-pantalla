@@ -15,6 +15,8 @@ interface SelectProps {
   disabled?: boolean;
   onChange?: (value: string) => void;
   className?: string;
+  /** Ayuda que aparece al pasar por la etiqueta. */
+  tip?: string;
   /** Si es true, la etiqueta se interpreta como HTML (para incluir iconos SVG). */
   labelAsHtml?: boolean;
 }
@@ -37,6 +39,7 @@ export class Select {
       this.labelElement.textContent = props.label;
     }
     this.labelElement.className = "select-label";
+    if (props.tip) this.labelElement.dataset.tip = props.tip;
 
     // Crear select
     this.element = document.createElement("select");

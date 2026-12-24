@@ -139,6 +139,9 @@ export class ScreenRecorder {
     // Limpiar recursos previos
     this.cleanup();
 
+    // Desde aquí, si algo falla, cleanup() apaga también esta cámara.
+    this.webcamStream = config.webcamStream ?? null;
+
     // Mergear configuración con valores por defecto
     const fullConfig: RecordingConfig = { ...DEFAULT_CONFIG, ...config };
 
@@ -183,7 +186,7 @@ export class ScreenRecorder {
         await this.setupWebcam();
       }
       if (fullConfig.includeMic) {
-        await this.setupMic();
+        await this.setupMic(fullConfig.micDeviceId);
       }
 
       // Pintar ya el primer fotograma: si el canvas está vacío, su stream no
@@ -347,12 +350,13 @@ export class ScreenRecorder {
   }
 
   /**
-   * Pausa la grabación.
+   * Pausa la grabación. Lo que ocurra hasta reanudarla no entra en el vídeo.
    */
   public pauseRecording(): void {
-    if (!this.state.isRecording || this.state.isPaused) {
+    if (!this.state.isRecording || this.state.isPaused || !this.recorder) {
       return;
     }
+    this.recorder.pause();
     this.state.isPaused = true;
     this.emitEvent("pause");
   }
@@ -361,9 +365,10 @@ export class ScreenRecorder {
    * Reanuda la grabación.
    */
   public resumeRecording(): void {
-    if (!this.state.isRecording || !this.state.isPaused) {
+    if (!this.state.isRecording || !this.state.isPaused || !this.recorder) {
       return;
     }
+    this.recorder.resume();
     this.state.isPaused = false;
     this.emitEvent("resume");
   }
@@ -429,7 +434,7 @@ export class ScreenRecorder {
    */
   private async setupWebcam(): Promise<void> {
     try {
-      this.webcamStream = await getWebcamStream();
+      this.webcamStream ??= await getWebcamStream();
 
       const video = document.createElement("video");
       video.srcObject = this.webcamStream;
@@ -442,6 +447,7 @@ export class ScreenRecorder {
       this.webcamVideo = video;
     } catch (error) {
       console.warn("No se pudo activar la webcam, se graba sin ella:", error);
+      this.webcamStream?.getTracks().forEach((track) => track.stop());
       this.webcamStream = null;
       this.webcamVideo = null;
       this.emitEvent("warning", "webcam");
@@ -453,10 +459,12 @@ export class ScreenRecorder {
    *
    * Igual que con la webcam, si falla se graba sin él y se avisa: la captura de
    * pantalla ya está concedida y no merece la pena perderla.
+   *
+   * @param {string} [deviceId] - Micrófono elegido.
    */
-  private async setupMic(): Promise<void> {
+  private async setupMic(deviceId?: string): Promise<void> {
     try {
-      this.micStream = await getMicStream();
+      this.micStream = await getMicStream(deviceId);
     } catch (error) {
       console.warn("No se pudo activar el micrófono, se graba sin él:", error);
       this.micStream = null;

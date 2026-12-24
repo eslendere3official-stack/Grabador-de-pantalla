@@ -8,13 +8,7 @@ import {
   WEBCAM_SIZES,
   WEBCAM_MARGIN_RATIO,
 } from "@/config/constants";
-import type {
-  RecordingConfig,
-  CanvasDimensions,
-  WebcamPosition,
-  WebcamSize,
-  CreatorSource,
-} from "@/types";
+import type { RecordingConfig, CanvasDimensions, WebcamPosition, WebcamSize } from "@/types";
 
 /**
  * Calcula las dimensiones del canvas basado en la configuración.
@@ -102,9 +96,18 @@ export async function getDisplayStream(config: RecordingConfig): Promise<MediaSt
 
   const fps = FRAMERATES[config.framerate as keyof typeof FRAMERATES].fps;
 
+  // La lista completa la decide el navegador: esto solo propone qué mostrar
+  // primero. Los navegadores que no conocen una opción la ignoran.
+  const hints = {
+    ...(config.surface === "monitor" && { systemAudio: "include" }),
+    ...(config.surface === "window" && { windowAudio: "window" }),
+  };
+
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia({
+      ...hints,
       video: {
+        ...(config.surface && { displaySurface: config.surface }),
         frameRate: { ideal: fps },
         // Intentar obtener la resolución deseada
         width: { ideal: calculateCanvasDimensions(config).width },
@@ -153,7 +156,7 @@ export function createCanvas(dimensions: CanvasDimensions): {
   const canvas = document.createElement("canvas");
   canvas.width = dimensions.width;
   canvas.height = dimensions.height;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d", { alpha: false })!;
   return { canvas, ctx };
 }
 
@@ -229,9 +232,12 @@ export async function getWebcamStream(): Promise<MediaStream> {
   try {
     return await navigator.mediaDevices.getUserMedia({
       video: {
-        // Cuadrado: el recorte circular aprovecha mejor una imagen 1:1.
-        width: { ideal: 720 },
-        height: { ideal: 720 },
+        // Muchas cámaras solo alcanzan 30 FPS a esta resolución: a 720p bajan a
+        // 5-10. Sin pedir los FPS, el navegador puede elegir uno de esos modos
+        // lentos. Para el círculo sobran 480 píxeles de alto.
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        frameRate: { ideal: 30 },
         facingMode: "user",
       },
       audio: false,
@@ -250,10 +256,11 @@ export async function getWebcamStream(): Promise<MediaStream> {
  * Aquí sí interesa el procesado de voz del navegador (cancelación de eco y
  * supresión de ruido), al contrario que con el audio del sistema.
  *
+ * @param {string} [deviceId] - Micrófono elegido; sin él, el predeterminado.
  * @returns {Promise<MediaStream>} Stream del micrófono.
  * @throws {Error} Si no hay micrófono o se deniega el permiso.
  */
-export async function getMicStream(): Promise<MediaStream> {
+export async function getMicStream(deviceId?: string): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
     throw new Error("Tu navegador no permite usar el micrófono.");
   }
@@ -262,6 +269,8 @@ export async function getMicStream(): Promise<MediaStream> {
     return await navigator.mediaDevices.getUserMedia({
       video: false,
       audio: {
+        // "ideal": si se desconecta, se usa otro en vez de fallar.
+        ...(deviceId && { deviceId: { ideal: deviceId } }),
         echoCancellation: true,
         noiseSuppression: true,
         autoGainControl: true,
@@ -273,20 +282,6 @@ export async function getMicStream(): Promise<MediaStream> {
     }
     throw new Error("No se pudo acceder al micrófono.");
   }
-}
-
-/**
- * Pide permiso para la cámara o el micrófono y los suelta enseguida.
- *
- * Sirve para resolver el permiso al configurar la grabación: si se pidiera al
- * empezar, el aviso del navegador podría quedar oculto tras la pestaña grabada.
- *
- * @param {CreatorSource} source - Fuente a comprobar.
- * @throws {Error} Si no está disponible o se deniega el permiso.
- */
-export async function checkCreatorSource(source: CreatorSource): Promise<void> {
-  const stream = source === "mic" ? await getMicStream() : await getWebcamStream();
-  stream.getTracks().forEach((track) => track.stop());
 }
 
 /**
@@ -331,22 +326,19 @@ export function drawWebcamOverlay(
 
   ctx.save();
 
-  // Sombra suave para despegar el círculo del fondo.
-  ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
-  ctx.shadowBlur = Math.round(diameter * 0.12);
-  ctx.shadowOffsetY = Math.round(diameter * 0.03);
+  // Sombra suave para despegar el círculo del fondo. Es un degradado y no
+  // `shadowBlur`, que obliga a desenfocar en cada fotograma y resta fluidez.
+  const shadowY = cy + diameter * 0.03;
+  const shadowRadius = radius * 1.14;
+  const shadow = ctx.createRadialGradient(cx, shadowY, radius * 0.9, cx, shadowY, shadowRadius);
+  shadow.addColorStop(0, "rgba(0, 0, 0, 0.4)");
+  shadow.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = shadow;
+  ctx.fillRect(cx - shadowRadius, shadowY - shadowRadius, shadowRadius * 2, shadowRadius * 2);
 
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.closePath();
-  // El relleno proyecta la sombra; la imagen se dibuja encima.
-  ctx.fillStyle = "#000";
-  ctx.fill();
-
-  ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
   ctx.clip();
   ctx.drawImage(webcamVideo, sx, sy, side, side, cx - radius, cy - radius, diameter, diameter);
   ctx.restore();
