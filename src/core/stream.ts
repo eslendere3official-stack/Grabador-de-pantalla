@@ -156,7 +156,7 @@ export function createCanvas(dimensions: CanvasDimensions): {
   const canvas = document.createElement("canvas");
   canvas.width = dimensions.width;
   canvas.height = dimensions.height;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d", { alpha: false })!;
   return { canvas, ctx };
 }
 
@@ -232,9 +232,12 @@ export async function getWebcamStream(): Promise<MediaStream> {
   try {
     return await navigator.mediaDevices.getUserMedia({
       video: {
-        // Cuadrado: el recorte circular aprovecha mejor una imagen 1:1.
-        width: { ideal: 720 },
-        height: { ideal: 720 },
+        // Muchas cámaras solo alcanzan 30 FPS a esta resolución: a 720p bajan a
+        // 5-10. Sin pedir los FPS, el navegador puede elegir uno de esos modos
+        // lentos. Para el círculo sobran 480 píxeles de alto.
+        width: { ideal: 640 },
+        height: { ideal: 480 },
+        frameRate: { ideal: 30 },
         facingMode: "user",
       },
       audio: false,
@@ -323,22 +326,19 @@ export function drawWebcamOverlay(
 
   ctx.save();
 
-  // Sombra suave para despegar el círculo del fondo.
-  ctx.shadowColor = "rgba(0, 0, 0, 0.45)";
-  ctx.shadowBlur = Math.round(diameter * 0.12);
-  ctx.shadowOffsetY = Math.round(diameter * 0.03);
+  // Sombra suave para despegar el círculo del fondo. Es un degradado y no
+  // `shadowBlur`, que obliga a desenfocar en cada fotograma y resta fluidez.
+  const shadowY = cy + diameter * 0.03;
+  const shadowRadius = radius * 1.14;
+  const shadow = ctx.createRadialGradient(cx, shadowY, radius * 0.9, cx, shadowY, shadowRadius);
+  shadow.addColorStop(0, "rgba(0, 0, 0, 0.4)");
+  shadow.addColorStop(1, "rgba(0, 0, 0, 0)");
+  ctx.fillStyle = shadow;
+  ctx.fillRect(cx - shadowRadius, shadowY - shadowRadius, shadowRadius * 2, shadowRadius * 2);
 
   ctx.beginPath();
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.closePath();
-  // El relleno proyecta la sombra; la imagen se dibuja encima.
-  ctx.fillStyle = "#000";
-  ctx.fill();
-
-  ctx.shadowColor = "transparent";
-  ctx.shadowBlur = 0;
-  ctx.shadowOffsetY = 0;
-
   ctx.clip();
   ctx.drawImage(webcamVideo, sx, sy, side, side, cx - radius, cy - radius, diameter, diameter);
   ctx.restore();

@@ -21,6 +21,8 @@ export interface RecordingConfig {
   // ===== Modo creador de contenido =====
   /** Superpone la webcam en un círculo sobre la grabación. */
   webcam: boolean;
+  /** Cámara ya encendida. El grabador pasa a ser su dueño y la apaga al terminar. */
+  webcamStream?: MediaStream;
   /** Esquina donde se coloca el círculo de la webcam. */
   webcamPosition: WebcamPosition;
   /** Tamaño del círculo de la webcam, relativo al vídeo. */

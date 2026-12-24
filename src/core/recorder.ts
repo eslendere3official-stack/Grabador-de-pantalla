@@ -139,6 +139,9 @@ export class ScreenRecorder {
     // Limpiar recursos previos
     this.cleanup();
 
+    // Desde aquí, si algo falla, cleanup() apaga también esta cámara.
+    this.webcamStream = config.webcamStream ?? null;
+
     // Mergear configuración con valores por defecto
     const fullConfig: RecordingConfig = { ...DEFAULT_CONFIG, ...config };
 
@@ -431,7 +434,7 @@ export class ScreenRecorder {
    */
   private async setupWebcam(): Promise<void> {
     try {
-      this.webcamStream = await getWebcamStream();
+      this.webcamStream ??= await getWebcamStream();
 
       const video = document.createElement("video");
       video.srcObject = this.webcamStream;
@@ -444,6 +447,7 @@ export class ScreenRecorder {
       this.webcamVideo = video;
     } catch (error) {
       console.warn("No se pudo activar la webcam, se graba sin ella:", error);
+      this.webcamStream?.getTracks().forEach((track) => track.stop());
       this.webcamStream = null;
       this.webcamVideo = null;
       this.emitEvent("warning", "webcam");

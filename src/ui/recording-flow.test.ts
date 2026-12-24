@@ -73,7 +73,19 @@ beforeEach(() => {
 
   const canvas = HTMLCanvasElement.prototype as unknown as Record<string, unknown>;
   canvas.captureStream = vi.fn(() => fakeStream());
-  canvas.getContext = vi.fn(() => ({ drawImage: vi.fn(), clearRect: vi.fn() }));
+  canvas.getContext = vi.fn(() => ({
+    drawImage: vi.fn(),
+    clearRect: vi.fn(),
+    fillRect: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    beginPath: vi.fn(),
+    closePath: vi.fn(),
+    arc: vi.fn(),
+    clip: vi.fn(),
+    stroke: vi.fn(),
+    createRadialGradient: () => ({ addColorStop: vi.fn() }),
+  }));
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
   Object.defineProperty(HTMLVideoElement.prototype, "videoWidth", {
     value: 1920,
@@ -185,6 +197,64 @@ describe("Flujo de grabación", () => {
     expect(el<HTMLInputElement>("webcamOverlay").checked).toBe(false);
     expect(getUserMedia).not.toHaveBeenCalled();
     expect(el("modalOverlay").style.display).toBe("flex");
+  });
+
+  describe("con cámara", () => {
+    const camera = (): MediaStream => {
+      const stream = fakeStream() as MediaStream & { clone: () => MediaStream };
+      stream.clone = vi.fn(() => fakeStream());
+      return stream;
+    };
+
+    beforeEach(() => {
+      saveLicense({ key: "K", activationId: null, checkedAt: Date.now() });
+      getUserMedia.mockImplementation(async () => camera());
+      new Dashboard();
+    });
+
+    it("se ve antes de grabar y se graba sin volver a abrirla", async () => {
+      el("webcamOverlay").click();
+      await flush();
+      expect(el("cameraPreview").style.display).toBe("block");
+
+      el("startBtn").click();
+      await flush(1000);
+      expect(el("cameraPreview").style.display).toBe("none");
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+    });
+
+    it("vuelve a verse al terminar, hasta que se reproduce el vídeo", async () => {
+      el("webcamOverlay").click();
+      await flush();
+      el("startBtn").click();
+      await flush(2000);
+      el("stopBtn").click();
+      await flush();
+      expect(el("cameraPreview").style.display).toBe("block");
+
+      el("viewBtn").click();
+      expect(el("cameraPreview").style.display).toBe("none");
+    });
+
+    it("avisa mientras se enciende y no la abre dos veces", async () => {
+      let open!: (stream: MediaStream) => void;
+      getUserMedia.mockImplementation(() => new Promise((r) => (open = r)));
+      el("webcamOverlay").click();
+      expect(el("webcamStatus").textContent).toContain("Encendiendo");
+      document.querySelector<HTMLElement>('[data-view="dashboard"]')!.click();
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+
+      open(camera());
+      await flush();
+      expect(el("webcamStatus").textContent).toBe("");
+      expect(el("cameraPreview").style.display).toBe("block");
+    });
+
+    it("pide 30 FPS a la cámara", async () => {
+      el("webcamOverlay").click();
+      await flush();
+      expect(getUserMedia.mock.calls[0][0].video.frameRate).toEqual({ ideal: 30 });
+    });
   });
 
   it("graba con el micrófono elegido", async () => {

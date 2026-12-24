@@ -408,7 +408,10 @@ select {
   grid-template-columns: var(--sidebar-w-collapsed) 1fr;
 }
 
-/* Receta común del cristal */
+/*
+  Receta común del cristal. Sin desenfoque: detrás solo hay un degradado liso, y
+  recalcularlo con cada fotograma del vídeo dejaba la página a la mitad de FPS.
+*/
 .config-panel,
 .stage-card,
 .section-card,
@@ -417,8 +420,6 @@ select {
 .faq-group {
   position: relative;
   background: var(--glass);
-  -webkit-backdrop-filter: var(--blur);
-  backdrop-filter: var(--blur);
   border: 1px solid var(--glass-edge);
   border-radius: var(--radius);
   box-shadow: var(--glass-shadow);
@@ -889,6 +890,10 @@ select {
   font-size: 13px;
   line-height: 1.4;
   color: var(--text-muted);
+}
+
+.group-hint.warning {
+  color: var(--warning);
 }
 
 .group-hint:empty {
@@ -1693,7 +1698,7 @@ input:checked + .slider-toggle:before {
 /* Tu cámara antes de grabar; el tamaño y la esquina los pone camera-preview.ts */
 .video-stage .camera-preview {
   position: absolute;
-  z-index: 4;
+  z-index: 7;
   height: auto;
   aspect-ratio: 1;
   object-fit: cover;
@@ -3143,12 +3148,10 @@ input:checked + .slider-toggle:before {
     height: 40px;
   }
 
-  /* Un filtro o una transformación aquí anclaría a la tarjeta el botón fijo */
+  /* Una transformación aquí anclaría a la tarjeta el botón fijo */
   .stage-card {
     padding: 12px;
     gap: 12px;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
     transform: none;
     animation: none;
   }

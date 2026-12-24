@@ -663,14 +663,18 @@ export class Dashboard {
       },
     });
 
-    this.camera = new CameraPreview(
-      document.getElementById("cameraPreview") as HTMLVideoElement,
-      () => {
+    this.camera = new CameraPreview(document.getElementById("cameraPreview") as HTMLVideoElement, {
+      onLost: () => {
         this.webcamToggle.setChecked(false);
         this.updateWebcamOptions();
         showToast("La cámara se ha desconectado.");
-      }
-    );
+      },
+      onStatus: (text, warning = false) => {
+        const status = document.getElementById("webcamStatus")!;
+        status.textContent = text;
+        status.classList.toggle("warning", warning);
+      },
+    });
     updateLayout();
 
     this.replacePlaceholder("webcamToggleWrapper", this.webcamToggle.getElement());
@@ -725,8 +729,12 @@ export class Dashboard {
    */
   private syncDevices(): void {
     const visible = this.currentView === "dashboard";
-    const cameraOn =
-      visible && this.stage === "ready" && this.webcamToggle.getChecked() && !this.isStarting;
+    // Con una grabación terminada se ve hasta que se reproduce el vídeo.
+    const idle =
+      this.stage === "ready" ||
+      this.stage === "starting" ||
+      (this.stage === "done" && this.completion.style.display !== "none");
+    const cameraOn = visible && idle && this.webcamToggle.getChecked();
     if (!cameraOn) this.camera.stop();
     else void this.handleWebcamToggle(true);
 
@@ -836,6 +844,7 @@ export class Dashboard {
     this.saveLibraryBtn.addEventListener("click", () => void this.handleSaveToLibrary());
     document.getElementById("viewBtn")!.addEventListener("click", () => {
       this.completion.style.display = "none";
+      this.syncDevices();
       this.resultVideo.controls = true;
       void this.resultVideo.play().catch(() => undefined);
     });
@@ -1065,6 +1074,7 @@ export class Dashboard {
         format: this.formatSelect.getValue() as "mp4" | "webm",
         // Cámara y cuenta atrás, solo con Pro
         webcam: this.webcamToggle.getChecked() && isPro(),
+        webcamStream: this.webcamToggle.getChecked() && isPro() ? this.camera.share() : undefined,
         webcamPosition: this.webcamPositionSelect.getValue() as WebcamPosition,
         webcamSize: this.webcamSizeSelect.getValue() as WebcamSize,
         includeMic: this.mic.isEnabled(),
